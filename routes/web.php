@@ -43,3 +43,14 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/pi/{insertionOrder}/anexo', [\App\Http\Controllers\PortalExternalDocumentController::class, 'show'])
         ->name('portal.orders.external-file');
 });
+
+
+Route::middleware(['auth'])->group(function () {
+    Route::get('/crm', [\App\Http\Controllers\PortalCrmController::class, 'index'])->name('portal.crm.index');
+    Route::get('/api/portal/crm/bootstrap', [\App\Http\Controllers\PortalCrmController::class, 'bootstrap'])->name('portal.crm.api.bootstrap');
+    Route::post('/api/portal/crm/worklog', [\App\Http\Controllers\PortalCrmController::class, 'saveWorklog'])->name('portal.crm.api.worklog');
+    Route::post('/api/portal/crm/activities', [\App\Http\Controllers\PortalCrmController::class, 'saveActivity'])->name('portal.crm.api.activities.save');
+    Route::delete('/api/portal/crm/activities/{activity}', [\App\Http\Controllers\PortalCrmController::class, 'deleteActivity'])->name('portal.crm.api.activities.delete');
+    Route::post('/api/portal/crm/activities/{activity}/followup', [\App\Http\Controllers\PortalCrmController::class, 'updateFollowup'])->name('portal.crm.api.activities.followup');
+    Route::get('/api/portal/crm/reports', [\App\Http\Controllers\PortalCrmController::class, 'reports'])->name('portal.crm.api.reports');
+});

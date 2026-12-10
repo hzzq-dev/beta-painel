@@ -12,46 +12,81 @@
     $isAdmin = $portalPayload['user']['isAdmin'];
 @endphp
 
-  <header class="topbar no-print">
-    <div class="topbar-inner">
-      <div class="brand">
-        <div class="brand-badge">PI</div>
-        <div>
-          <h1>Gerador de PI — Rede Pampa</h1>
-          <p>{{ $portalPayload['user']['name'] }} &bull; {{ $isAdmin ? 'Administração' : 'Executivo Comercial' }}</p>
-        </div>
-      </div>
+  @include('portal.partials.menu-v2-styles')
+<header class="portal-header-v2 no-print">
+  @php
+    $portalLogoUrl = null;
+    foreach (['images/portal-logo.svg', 'images/portal-logo.png', 'images/portal-logo.webp', 'images/portal-logo.jpg'] as $logoCand) {
+        if (is_file(public_path($logoCand))) {
+            $portalLogoUrl = asset($logoCand) . '?v=' . filemtime(public_path($logoCand));
+            break;
+        } elseif (is_file(base_path($logoCand))) {
+            $portalLogoUrl = url($logoCand) . '?v=' . filemtime(base_path($logoCand));
+            break;
+        }
+    }
+  @endphp
 
-      <nav class="nav-tabs">
-        <button type="button" class="btn btn-tab active" data-tab="editor">Editor de PI</button>
-        @if ($isAdmin)
-          <button type="button" class="btn btn-tab" data-tab="veiculos">Veículos</button>
-        @endif
-        <button type="button" class="btn btn-tab" data-tab="clientes">Clientes</button>
-        <button type="button" class="btn btn-tab" data-tab="agencias">Agências</button>
-        @if ($isAdmin)
-          <button type="button" class="btn btn-tab" data-tab="aproveitamentos">Aproveitamento Comercial</button>
-        @endif
-        <button type="button" class="btn btn-tab" data-tab="historico">Histórico de PIs</button>
-          <button type="button" class="btn btn-tab" data-tab="relatorio">Meu Financeiro</button>
+  <div class="portal-bar-main">
+    <a href="{{ route('portal.orders.index') }}" class="portal-brand-slot" title="Portal Comercial — Rede Pampa">
+      @if($portalLogoUrl)
+        <img src="{{ $portalLogoUrl }}" alt="Rede Pampa" class="portal-brand-logo-img" />
+      @else
+        <span class="portal-brand-fallback-badge">RP</span>
+        <span class="portal-brand-fallback-text">
+          <strong>Rede Pampa</strong>
+          <small>Portal Comercial</small>
+        </span>
+      @endif
+    </a>
+
+    <nav class="portal-primary-nav" aria-label="Navegação Principal">
+      <button type="button" id="btnPrimaryPi" class="portal-primary-btn is-active" data-primary-module="pi">
+        PI (Inclusão/Criação)
+        <span class="portal-caret">▾</span>
+      </button>
+      <a href="{{ route('portal.crm.index') }}" class="portal-primary-btn">
+        CRM
+      </a>
+      <button type="button" class="btn btn-tab portal-primary-btn portal-fin-btn" data-tab="relatorio">Meu Financeiro</button>
+    </nav>
+
+    <div class="portal-user-zone">
+      <div class="portal-user-info">
+        <span class="portal-user-name">{{ auth()->user()->name ?? '' }}</span>
+        <span class="portal-user-role">{{ $isAdmin ? 'Administração' : 'Executivo' }}</span>
+      </div>
+      @if ($isAdmin)
+        <a href="/admin" class="portal-util-btn portal-util-admin">Admin</a>
+      @endif
+      <form method="POST" action="{{ route('logout') }}" style="margin:0;">
+        @csrf
+        <button type="submit" class="portal-util-btn portal-util-logout">Sair</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="portal-subbar" id="piSubbar">
+    <div class="portal-subbar-inner">
+      <nav class="portal-subtabs" id="piSubtabsNav" aria-label="Submenu de PI">
+          <button type="button" class="btn btn-tab active portal-subtab-btn" data-tab="editor">Editor de PI</button>
+          <button type="button" class="btn btn-tab portal-subtab-btn" data-tab="veiculos">Veículos</button>
+          <button type="button" class="btn btn-tab portal-subtab-btn" data-tab="clientes">Clientes</button>
+          <button type="button" class="btn btn-tab portal-subtab-btn" data-tab="agencias">Agências</button>
+          <button type="button" class="btn btn-tab portal-subtab-btn" data-tab="aproveitamentos">Aproveitamento Comercial</button>
+          <button type="button" class="btn btn-tab portal-subtab-btn" data-tab="historico">Histórico de PIs</button>
       </nav>
 
-      <div class="top-actions">
-        <button type="button" id="btnIrPrevia" class="btn btn-tab">Prévia ↓</button>
-        <button type="button" id="btnNovaPi" class="btn btn-tab">+ Nova PI</button>
-        <button type="button" id="btnSalvarPi" class="btn btn-success">Salvar PI</button>
-        <a id="btnPdfServidor" href="#" target="_blank" class="btn btn-tab hidden">PDF Oficial</a>
-        <button type="button" id="btnImprimir" class="btn btn-primary">Imprimir / Salvar PDF</button>
-        @if ($isAdmin)
-          <a href="/admin" class="btn btn-ghost">Painel Admin</a>
-        @endif
-        <form method="POST" action="{{ route('logout') }}" style="margin:0;">
-          @csrf
-          <button type="submit" class="btn btn-ghost">Sair</button>
-        </form>
+      <div class="portal-pi-actions">
+        <button type="button" id="btnIrPrevia" class="btn btn-tab portal-act-btn">Prévia ↓</button>
+        <button type="button" id="btnNovaPi" class="btn btn-tab portal-act-btn">+ Nova PI</button>
+        <button type="button" id="btnSalvarPi" class="btn btn-success portal-act-btn">Salvar PI</button>
+        <a id="btnPdfServidor" href="#" target="_blank" class="btn btn-tab portal-act-btn hidden">PDF Oficial</a>
+        <button type="button" id="btnImprimir" class="btn btn-primary portal-act-btn">Imprimir / Salvar PDF</button>
       </div>
     </div>
-  </header>
+  </div>
+</header>
 
   <main class="main-wrap">
 
@@ -674,5 +709,64 @@
     window.PI_PORTAL_CONFIG = @json($portalPayload);
   </script>
   <script src="{{ asset('js/pi-portal.js') }}?v=1796923460"></script>
+<!-- PORTAL-MENU-V2-SCRIPT-START -->
+<script>
+(function () {
+  function initPortalMenuV2() {
+    const primaryPi = document.getElementById('btnPrimaryPi');
+    const finBtn = document.querySelector('.portal-fin-btn');
+    const subbar = document.getElementById('piSubbar');
+    const subtabs = Array.from(document.querySelectorAll('#piSubtabsNav button'));
+    if (!primaryPi || !subbar) return;
+
+    let lastPiBtn = subtabs.find((b) => b.classList.contains('active')) || subtabs[0] || null;
+
+    function syncMenuState() {
+      const finActive = !!(finBtn && finBtn.classList.contains('active'));
+      subbar.classList.toggle('is-hidden', finActive);
+      primaryPi.classList.toggle('is-active', !finActive);
+      if (!finActive) {
+        const activeSub = subtabs.find((b) => b.classList.contains('active'));
+        if (activeSub) lastPiBtn = activeSub;
+      }
+    }
+
+    primaryPi.addEventListener('click', () => {
+      if (finBtn && finBtn.classList.contains('active') && lastPiBtn) {
+        lastPiBtn.click();
+      }
+      setTimeout(syncMenuState, 20);
+    });
+
+    if (finBtn) {
+      finBtn.addEventListener('click', () => setTimeout(syncMenuState, 20));
+    }
+
+    subtabs.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        lastPiBtn = btn;
+        setTimeout(syncMenuState, 20);
+      });
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'financeiro' && finBtn) {
+      setTimeout(() => {
+        finBtn.click();
+        syncMenuState();
+      }, 60);
+    } else {
+      syncMenuState();
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initPortalMenuV2);
+  } else {
+    initPortalMenuV2();
+  }
+})();
+</script>
+<!-- PORTAL-MENU-V2-SCRIPT-END -->
 </body>
 </html>
