@@ -23,6 +23,7 @@ class InsertionOrder extends Model
         'external_digital_net',
         'notification_sent_at',
         'billing_type',
+        'invoicing_type_id',
         'vehicle_id',
         'client_id',
         'agency_id',
@@ -75,6 +76,9 @@ class InsertionOrder extends Model
     protected static function booted(): void
     {
         static::creating(function (self $order): void {
+            if (blank($order->invoicing_type_id)) {
+                $order->invoicing_type_id = InvoicingType::defaultId();
+            }
             if (blank($order->issue_date)) {
                 $order->issue_date = now()->toDateString();
             }
@@ -110,13 +114,7 @@ class InsertionOrder extends Model
         $candidate = $base;
         $suffix = 1;
 
-        while (self::withTrashed()->where('pi_number',
-        'origin',
-        'external_document_path',
-        'publication_link',
-        'external_products',
-        'external_digital_net',
-        'notification_sent_at', $candidate)->exists()) {
+        while (self::withTrashed()->where('pi_number', $candidate)->exists()) {
             $candidate = $base . '-' . $suffix;
             $suffix++;
         }
@@ -138,6 +136,11 @@ class InsertionOrder extends Model
             'agency_commission_value' => $isAgency ? $discountVal : 0,
             'net_total' => $net,
         ])->saveQuietly();
+    }
+
+    public function invoicingType(): BelongsTo
+    {
+        return $this->belongsTo(InvoicingType::class);
     }
 
     public function vehicle(): BelongsTo

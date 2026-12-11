@@ -39,6 +39,13 @@ use UnitEnum;
 
 class CrmActivityResource extends Resource
 {
+
+    public static function canAccess(): bool
+    {
+        $user = auth()->user();
+
+        return $user && (method_exists($user, 'canAccessCommercial') && $user->canAccessCommercial());
+    }
     protected static ?string $model = CrmActivity::class;
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-clipboard-document-list';

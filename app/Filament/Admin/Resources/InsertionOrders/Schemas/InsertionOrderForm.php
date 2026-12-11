@@ -3,6 +3,7 @@
 namespace App\Filament\Admin\Resources\InsertionOrders\Schemas;
 
 use App\Models\Agency;
+use App\Models\InvoicingType;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Radio;
@@ -70,6 +71,13 @@ class InsertionOrderForm
                                         'cancelled' => 'Cancelada',
                                     ])
                                     ->default('pending')
+                                    ->required(),
+                                Select::make('invoicing_type_id')
+                                    ->label('Tipo de Faturamento')
+                                    ->options(fn (): array => InvoicingType::activeOptions())
+                                    ->default(fn (): ?int => InvoicingType::defaultId())
+                                    ->searchable()
+                                    ->preload()
                                     ->required(),
                                 Select::make('vehicle_id')
                                     ->label('Veículo / Grupo')

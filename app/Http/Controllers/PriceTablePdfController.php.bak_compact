@@ -1,0 +1,105 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\PriceTable;
+use Illuminate\Http\Response;
+
+class PriceTablePdfController extends Controller
+{
+    public function show(PriceTable $priceTable): Response
+    {
+        $user = auth()->user();
+        abort_unless($user && method_exists($user, 'canAccessPlanning') && $user->canAccessPlanning(), 403);
+
+        $priceTable->load(['vehicle', 'entries', 'conversions']);
+
+        $html = view('planning.price-table-print', [
+            'table' => $priceTable,
+        ])->render();
+
+        $pdfBinary = $this->renderPdfBinary($html, $priceTable);
+
+        if ($pdfBinary !== null) {
+            $filename = 'tabela-precos-' . ($priceTable->id) . '.pdf';
+
+            return response($pdfBinary, 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'inline; filename="' . $filename . '"',
+            ]);
+        }
+
+        return response($html, 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+        ]);
+    }
+
+    private function renderPdfBinary(string $html, PriceTable $table): ?string
+    {
+        if (class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
+            return \Barryvdh\DomPDF\Facade\Pdf::loadHTML($html)->setPaper('a4', 'portrait')->output();
+        }
+
+        if (class_exists(\Dompdf\Dompdf::class)) {
+            $dompdf = new \Dompdf\Dompdf();
+            $dompdf->loadHtml($html);
+            $dompdf->setPaper('A4', 'portrait');
+            $dompdf->render();
+
+            return $dompdf->output();
+        }
+
+        // Gerador PDF nativo minimalista (sem dependências externas) para impressão/download direto
+        $lines = [
+            'TABELA DE PRECOS - ' . strtoupper($this->ascii($table->title)),
+            'Veiculo: ' . $this->ascii((string) ($table->vehicle?->name ?? 'Geral')) . ' | Praca: ' . $this->ascii((string) ($table->region_label ?? '-')),
+            'Vigencia: ' . ($table->valid_from?->format('d/m/Y') ?? '-') . ' a ' . ($table->valid_until?->format('d/m/Y') ?? '-') . ' | Pagamento: ' . $this->ascii((string) ($table->payment_terms ?? '-')),
+            '--------------------------------------------------------------------------------',
+        ];
+
+        foreach ($table->entries as $entry) {
+            $lines[] = sprintf(
+                '%s | %s | %s | R$ %s',
+                $this->ascii((string) $entry->name),
+                $this->ascii((string) ($entry->format_label ?? '-')),
+                $this->ascii((string) ($entry->time_slot ?? '-')),
+                number_format((float) $entry->base_price, 2, ',', '.')
+            );
+        }
+
+        $stream = "BT\n/F1 10 Tf\n40 800 Td\n13 TL\n";
+        foreach (array_slice($lines, 0, 52) as $idx => $line) {
+            $escaped = str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], $line);
+            $stream .= ($idx === 0 ? '' : "0 -13 Td\n") . "({$escaped}) Tj\n";
+        }
+        $stream .= "ET\n";
+
+        $objects = [];
+        $objects[] = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+        $objects[] = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+        $objects[] = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n";
+        $objects[] = "4 0 obj\n<< /Length " . strlen($stream) . " >>\nstream\n{$stream}endstream\nendobj\n";
+        $objects[] = "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n";
+
+        $pdf = "%PDF-1.4\n";
+        $offsets = [0];
+        foreach ($objects as $obj) {
+            $offsets[] = strlen($pdf);
+            $pdf .= $obj;
+        }
+        $xrefPos = strlen($pdf);
+        $pdf .= "xref\n0 " . (count($objects) + 1) . "\n";
+        $pdf .= "0000000000 65535 f \n";
+        for ($i = 1; $i <= count($objects); $i++) {
+            $pdf .= sprintf("%010d 00000 n \n", $offsets[$i]);
+        }
+        $pdf .= "trailer\n<< /Size " . (count($objects) + 1) . " /Root 1 0 R >>\nstartxref\n{$xrefPos}\n%%EOF";
+
+        return $pdf;
+    }
+
+    private function ascii(string $text): string
+    {
+        return iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $text) ?: $text;
+    }
+}

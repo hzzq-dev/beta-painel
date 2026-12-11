@@ -16,6 +16,13 @@ use UnitEnum;
 
 class UserResource extends Resource
 {
+
+    public static function canAccess(): bool
+    {
+        $user = auth()->user();
+
+        return $user && (method_exists($user, 'isAdminOrManager') && $user->isAdminOrManager());
+    }
     protected static ?string $model = User::class;
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-users';

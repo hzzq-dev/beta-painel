@@ -4,10 +4,10 @@ namespace App\Services;
 
 use App\Models\ExecutiveTarget;
 use App\Models\InsertionOrder;
+use App\Models\InvoicingType;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleGroup;
-use Illuminate\Support\Collection;
 
 class CommercialReportService
 {
@@ -16,9 +16,18 @@ class CommercialReportService
         $month = (int) ($filters['month'] ?? now()->month);
         $year = (int) ($filters['year'] ?? now()->year);
         $billingType = (string) ($filters['billing_type'] ?? 'all');
+        $invoicingType = trim((string) ($filters['invoicing_type'] ?? 'all'));
+        if ($invoicingType === '') {
+            $invoicingType = 'all';
+        }
+        $isSpecificInvoicingType = is_numeric($invoicingType) && (int) $invoicingType > 0;
         $groupFilter = trim((string) ($filters['group_name'] ?? ''));
         $vehicleIdFilter = ! empty($filters['vehicle_id']) ? (int) $filters['vehicle_id'] : null;
         $executiveIdFilter = ! empty($filters['executive_id']) ? (int) $filters['executive_id'] : null;
+        $executiveIdsScope = ! empty($filters['executive_ids']) && is_array($filters['executive_ids'])
+            ? array_values(array_unique(array_map('intval', $filters['executive_ids'])))
+            : null;
+        $managerScopeId = ! empty($filters['manager_scope_id']) ? (int) $filters['manager_scope_id'] : $executiveIdFilter;
 
         $vehicles = Vehicle::orderBy('name')->get();
         $vehicleMap = $vehicles->keyBy('id');
@@ -28,8 +37,18 @@ class CommercialReportService
             $groups = ['Jornal', 'Digital', 'Rádio', 'TV', 'Rede'];
         }
 
+        $allInvoicingTypes = InvoicingType::orderBy('sort_order')->orderBy('name')->get();
+        $byInvoicingType = [];
+        foreach ($allInvoicingTypes as $it) {
+            $byInvoicingType[$it->id] = array_merge($this->emptyMetricBucket($it->name, null), [
+                'id' => $it->id,
+                'color' => $it->color ?: 'gray',
+                'counts_for_goal' => (bool) $it->counts_for_goal,
+            ]);
+        }
+
         $query = InsertionOrder::query()
-            ->with(['vehicle', 'client', 'agency', 'executive', 'items'])
+            ->with(['vehicle', 'client', 'agency', 'executive', 'items', 'invoicingType'])
             ->where('reference_month', $month)
             ->where('reference_year', $year)
             ->whereIn('status', ['approved', 'invoiced', 'pending']);
@@ -38,12 +57,23 @@ class CommercialReportService
             $query->where('billing_type', $billingType);
         }
 
+        if ($invoicingType === 'goal_only') {
+            $query->where(function ($q) {
+                $q->whereNull('invoicing_type_id')
+                    ->orWhereHas('invoicingType', fn ($iq) => $iq->where('counts_for_goal', true));
+            });
+        } elseif ($isSpecificInvoicingType) {
+            $query->where('invoicing_type_id', (int) $invoicingType);
+        }
+
         if ($vehicleIdFilter) {
             $query->where('vehicle_id', $vehicleIdFilter);
         }
 
         if ($executiveIdFilter) {
             $query->where('executive_id', $executiveIdFilter);
+        } elseif ($executiveIdsScope !== null) {
+            $query->whereIn('executive_id', $executiveIdsScope ?: [0]);
         }
 
         $orders = $query->orderBy('id')->get();
@@ -89,6 +119,8 @@ class CommercialReportService
         foreach ($orders as $order) {
             $isRealized = in_array($order->status, ['approved', 'invoiced'], true);
             $isPending = $order->status === 'pending';
+            $countsForGoal = $order->invoicingType ? (bool) $order->invoicingType->counts_for_goal : true;
+            $useGoalValue = $countsForGoal || $isSpecificInvoicingType;
 
             $execId = (int) ($order->executive_id ?: 0);
             $execName = $order->executive?->name ?: 'Sem Executivo';
@@ -120,7 +152,8 @@ class CommercialReportService
                     $discPct = (float) $order->discount_percent;
                     $itemNet = round($itemGross * (1 - ($discPct / 100)), 2);
                     $basis = $vModel?->target_basis ?: 'net';
-                    $itemGoal = $basis === 'gross' ? $itemGross : $itemNet;
+                    $rawGoal = $basis === 'gross' ? $itemGross : $itemNet;
+                    $itemGoal = $useGoalValue ? $rawGoal : 0.0;
 
                     $orderGross += $itemGross;
                     $orderNet += $itemNet;
@@ -150,7 +183,8 @@ class CommercialReportService
                     $orderGross = (float) $order->gross_total;
                     $orderNet = (float) $order->net_total;
                     $basis = $vModel?->target_basis ?: 'net';
-                    $orderGoalBasis = $basis === 'gross' ? $orderGross : $orderNet;
+                    $rawGoal = $basis === 'gross' ? $orderGross : $orderNet;
+                    $orderGoalBasis = $useGoalValue ? $rawGoal : 0.0;
 
                     if (! isset($byGroup[$gName])) {
                         $byGroup[$gName] = $this->emptyMetricBucket($gName, null);
@@ -176,6 +210,16 @@ class CommercialReportService
             $orderGoalBasis = round($orderGoalBasis, 2);
 
             $this->addToBucket($byExecutive[$execId], $orderGross, $orderNet, $orderGoalBasis, $isRealized, $isPending, true);
+
+            $itKey = (int) ($order->invoicing_type_id ?: 0);
+            if (! isset($byInvoicingType[$itKey])) {
+                $byInvoicingType[$itKey] = array_merge($this->emptyMetricBucket($order->invoicingType?->name ?: 'Sem Tipo', null), [
+                    'id' => $itKey,
+                    'color' => $order->invoicingType?->color ?: 'gray',
+                    'counts_for_goal' => $countsForGoal,
+                ]);
+            }
+            $this->addToBucket($byInvoicingType[$itKey], $orderGross, $orderNet, $orderGoalBasis, $isRealized, $isPending, true);
 
             if ($isRealized) {
                 $summary['realized']['gross'] += $orderGross;
@@ -204,6 +248,9 @@ class CommercialReportService
                 'group_name' => $order->vehicle?->group_name ?: '—',
                 'client_name' => $order->client?->trade_name ?: ($order->client?->name ?: '—'),
                 'billing_type' => $order->billing_type === 'agency' ? 'Agência' : 'Direto',
+                'invoicing_type' => $order->invoicingType?->name ?: 'Normal',
+                'invoicing_type_color' => $order->invoicingType?->color ?: 'gray',
+                'counts_for_goal' => $countsForGoal,
                 'gross_total' => $orderGross,
                 'net_total' => $orderNet,
                 'goal_basis_value' => $orderGoalBasis,
@@ -217,6 +264,7 @@ class CommercialReportService
 
         $totalTarget = 0.0;
         $executiveRows = [];
+        $allExecMetrics = [];
 
         foreach ($byExecutive as $execId => $row) {
             $execTargets = $targets->where('user_id', $execId);
@@ -236,7 +284,11 @@ class CommercialReportService
             $realizedGoal = round($row['realized_goal_basis'], 2);
             $projectedGoal = round($row['projected_goal_basis'], 2);
 
-            if ($executiveIdFilter === null || $executiveIdFilter === (int) $execId) {
+            $inScope = ($executiveIdFilter !== null)
+                ? ($executiveIdFilter === (int) $execId)
+                : ($executiveIdsScope === null || in_array((int) $execId, $executiveIdsScope, true));
+
+            if ($inScope) {
                 $totalTarget += $targetAmt;
             }
 
@@ -244,7 +296,16 @@ class CommercialReportService
             $projectedPct = $targetAmt > 0 ? round(($projectedGoal / $targetAmt) * 100, 1) : null;
             $gapAmount = round($targetAmt - $realizedGoal, 2);
 
-            if ($executiveIdFilter !== null && $executiveIdFilter !== (int) $execId) {
+            $allExecMetrics[$execId] = [
+                'user_id' => $execId,
+                'name' => $row['name'],
+                'target' => $targetAmt,
+                'realized_goal_basis' => $realizedGoal,
+                'pending_goal_basis' => round($row['pending_goal_basis'], 2),
+                'projected_goal_basis' => $projectedGoal,
+            ];
+
+            if (! $inScope) {
                 continue;
             }
 
@@ -292,11 +353,17 @@ class CommercialReportService
         ));
         usort($groupRows, fn ($a, $b) => $b['realized_net'] <=> $a['realized_net']);
 
+        $invoicingTypeRows = array_values(array_filter(
+            $byInvoicingType,
+            fn ($it) => $it['projected_orders'] > 0 || $it['projected_gross'] > 0
+        ));
+
         return [
             'filters' => [
                 'month' => $month,
                 'year' => $year,
                 'billing_type' => $billingType,
+                'invoicing_type' => $invoicingType,
                 'group_name' => $groupFilter,
                 'vehicle_id' => $vehicleIdFilter,
                 'executive_id' => $executiveIdFilter,
@@ -305,6 +372,8 @@ class CommercialReportService
             'executives' => $executiveRows,
             'vehicles' => $vehicleRows,
             'groups' => $groupRows,
+            'invoicing_types' => $invoicingTypeRows,
+            'manager_teams' => app(\App\Services\ManagerTeamGoalService::class)->evaluate($allExecMetrics, $managerScopeId),
             'orders' => $orderRows,
         ];
     }
@@ -317,7 +386,7 @@ class CommercialReportService
             'executive_id' => $user->id,
         ]);
 
-        $mine = $report['executives'][0] ?? [
+        return $report['executives'][0] ?? [
             'target' => 0.0,
             'realized_goal_basis' => 0.0,
             'pending_goal_basis' => 0.0,
@@ -328,8 +397,6 @@ class CommercialReportService
             'realized_orders' => 0,
             'pending_orders' => 0,
         ];
-
-        return $mine;
     }
 
     private function emptyMetricBucket(string $name, ?string $basis): array

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Admin\Pages;
 
+use App\Models\InvoicingType;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleGroup;
@@ -16,6 +17,13 @@ use UnitEnum;
 
 class CommercialReportPage extends Page
 {
+
+    public static function canAccess(): bool
+    {
+        $user = auth()->user();
+
+        return $user && (method_exists($user, 'canAccessCommercial') && $user->canAccessCommercial());
+    }
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-presentation-chart-line';
 
     protected static string|UnitEnum|null $navigationGroup = 'Comercial';
@@ -34,6 +42,8 @@ class CommercialReportPage extends Page
 
     public string $billingType = 'all';
 
+    public string $invoicingType = 'all';
+
     public string $groupName = '';
 
     public string $vehicleId = '';
@@ -45,6 +55,7 @@ class CommercialReportPage extends Page
         $this->month = (int) request()->query('month', now()->month);
         $this->year = (int) request()->query('year', now()->year);
         $this->billingType = (string) request()->query('billing_type', 'all');
+        $this->invoicingType = (string) request()->query('invoicing_type', 'all');
         $this->groupName = (string) request()->query('group_name', '');
         $this->vehicleId = (string) request()->query('vehicle_id', '');
         $this->executiveId = (string) request()->query('executive_id', '');
@@ -87,6 +98,7 @@ class CommercialReportPage extends Page
             'groups' => VehicleGroup::where('is_active', true)->orderBy('name')->pluck('name', 'name')->all(),
             'vehicles' => Vehicle::orderBy('name')->pluck('name', 'id')->all(),
             'executives' => User::where('is_active', true)->orderBy('name')->pluck('name', 'id')->all(),
+            'invoicing_types' => InvoicingType::orderBy('sort_order')->orderBy('name')->pluck('name', 'id')->all(),
         ];
     }
 
@@ -140,6 +152,25 @@ class CommercialReportPage extends Page
             ];
         }
 
+        $invTypeRows = [[
+            ['v' => 'Tipo de Faturamento', 's' => 1],
+            ['v' => 'Conta na Meta?', 's' => 1],
+            ['v' => 'Qtd. PIs', 's' => 1],
+            ['v' => 'Realizado Líquido (R$)', 's' => 1],
+            ['v' => 'Aguardando Líquido (R$)', 's' => 1],
+            ['v' => 'Projetado Líquido (R$)', 's' => 1],
+        ]];
+        foreach ($data['invoicing_types'] ?? [] as $itRow) {
+            $invTypeRows[] = [
+                $itRow['name'],
+                ! empty($itRow['counts_for_goal']) ? 'Sim' : 'Não',
+                (int) ($itRow['projected_orders'] ?? 0),
+                ['v' => (float) $itRow['realized_net'], 's' => 2],
+                ['v' => (float) $itRow['pending_net'], 's' => 2],
+                ['v' => (float) $itRow['projected_net'], 's' => 2],
+            ];
+        }
+
         $vehicleRows = [[
             ['v' => 'Veículo', 's' => 1],
             ['v' => 'Grupo', 's' => 1],
@@ -168,6 +199,7 @@ class CommercialReportPage extends Page
             ['v' => 'Veículo', 's' => 1],
             ['v' => 'Cliente', 's' => 1],
             ['v' => 'Modalidade', 's' => 1],
+            ['v' => 'Tipo Faturamento', 's' => 1],
             ['v' => 'Bruto (R$)', 's' => 1],
             ['v' => 'Líquido (R$)', 's' => 1],
             ['v' => 'Base Meta (R$)', 's' => 1],
@@ -182,6 +214,7 @@ class CommercialReportPage extends Page
                 $oRow['vehicle_name'],
                 $oRow['client_name'],
                 $oRow['billing_type'],
+                $oRow['invoicing_type'] ?? 'Normal',
                 ['v' => (float) $oRow['gross_total'], 's' => 2],
                 ['v' => (float) $oRow['net_total'], 's' => 2],
                 ['v' => (float) $oRow['goal_basis_value'], 's' => 2],
@@ -190,9 +223,10 @@ class CommercialReportPage extends Page
 
         $sheets = [
             ['title' => 'Executivos', 'widths' => [28, 18, 24, 14, 24, 24, 14, 18], 'rows' => $execRows],
+            ['title' => 'Tipos Faturamento', 'widths' => [24, 16, 12, 22, 22, 22], 'rows' => $invTypeRows],
             ['title' => 'Grupos', 'widths' => [24, 22, 22, 22, 22], 'rows' => $groupRows],
             ['title' => 'Veiculos', 'widths' => [28, 18, 14, 22, 22, 22], 'rows' => $vehicleRows],
-            ['title' => 'PIs', 'widths' => [18, 18, 22, 24, 16, 24, 34, 14, 18, 18, 18], 'rows' => $piRows],
+            ['title' => 'PIs', 'widths' => [18, 18, 22, 24, 16, 24, 34, 14, 18, 18, 18, 18], 'rows' => $piRows],
         ];
 
         return response()->streamDownload(
@@ -229,7 +263,7 @@ class CommercialReportPage extends Page
 
             fputcsv($out, [], ';');
             fputcsv($out, ['PIS CONSIDERADAS'], ';');
-            fputcsv($out, ['No PI', 'Origem', 'Status', 'Executivo', 'Grupo', 'Veiculo', 'Cliente', 'Modalidade', 'Bruto (R$)', 'Liquido (R$)', 'Base Meta (R$)'], ';');
+            fputcsv($out, ['No PI', 'Origem', 'Status', 'Executivo', 'Grupo', 'Veiculo', 'Cliente', 'Modalidade', 'Tipo Faturamento', 'Bruto (R$)', 'Liquido (R$)', 'Base Meta (R$)'], ';');
             foreach ($data['orders'] as $o) {
                 fputcsv($out, [
                     $o['pi_number'],
@@ -240,6 +274,7 @@ class CommercialReportPage extends Page
                     $o['vehicle_name'],
                     $o['client_name'],
                     $o['billing_type'],
+                    $o['invoicing_type'] ?? 'Normal',
                     number_format($o['gross_total'], 2, ',', '.'),
                     number_format($o['net_total'], 2, ',', '.'),
                     number_format($o['goal_basis_value'], 2, ',', '.'),
@@ -285,6 +320,7 @@ class CommercialReportPage extends Page
             'month' => $this->month,
             'year' => $this->year,
             'billing_type' => $this->billingType,
+            'invoicing_type' => $this->invoicingType,
             'group_name' => $this->groupName,
             'vehicle_id' => $this->vehicleId ?: null,
             'executive_id' => $this->executiveId ?: null,

@@ -4,16 +4,24 @@ namespace App\Services;
 
 use App\Models\ExecutiveTarget;
 use App\Models\InsertionOrder;
+use App\Models\InvoicingType;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Models\VehicleGroup;
 
 class DashboardReportService
 {
-    public function build(int $year, int $month = 0, string $groupFilter = '', string $billingType = 'all'): array
-    {
+    public function build(
+        int $year,
+        int $month = 0,
+        string $groupFilter = '',
+        string $billingType = 'all',
+        string $invoicingType = 'all'
+    ): array {
         $month = ($month >= 1 and $month <= 12) ? $month : 0;
         $groupFilter = trim($groupFilter);
+        $invoicingType = trim($invoicingType) !== '' ? trim($invoicingType) : 'all';
+        $isSpecificInvoicingType = is_numeric($invoicingType) && (int) $invoicingType > 0;
 
         $vehicles = Vehicle::orderBy('name')->get();
         $vehicleMap = $vehicles->keyBy('id');
@@ -23,13 +31,38 @@ class DashboardReportService
             $groups = ['Jornal', 'Digital', 'Rádio', 'TV', 'Rede'];
         }
 
+        $invoicingTypes = InvoicingType::orderBy('sort_order')->orderBy('name')->get();
+        $byInvoicingType = [];
+        foreach ($invoicingTypes as $it) {
+            $byInvoicingType[$it->id] = [
+                'id' => $it->id,
+                'name' => $it->name,
+                'color' => $it->color ?: 'gray',
+                'counts_for_goal' => (bool) $it->counts_for_goal,
+                'realized_net' => 0.0,
+                'pending_net' => 0.0,
+                'projected_net' => 0.0,
+                'orders_count' => 0,
+                'share_pct' => 0.0,
+            ];
+        }
+
         $query = InsertionOrder::query()
-            ->with(['vehicle', 'client', 'agency', 'executive', 'items'])
+            ->with(['vehicle', 'client', 'agency', 'executive', 'items', 'invoicingType'])
             ->where('reference_year', $year)
             ->whereIn('status', ['approved', 'invoiced', 'pending']);
 
         if (in_array($billingType, ['direct', 'agency'], true)) {
             $query->where('billing_type', $billingType);
+        }
+
+        if ($invoicingType === 'goal_only') {
+            $query->where(function ($q) {
+                $q->whereNull('invoicing_type_id')
+                    ->orWhereHas('invoicingType', fn ($iq) => $iq->where('counts_for_goal', true));
+            });
+        } elseif ($isSpecificInvoicingType) {
+            $query->where('invoicing_type_id', (int) $invoicingType);
         }
 
         $orders = $query->orderBy('id')->get();
@@ -124,7 +157,6 @@ class DashboardReportService
 
         $byClient = [];
 
-        // Distribuir metas mensais e do periodo selecionado
         foreach ($targets->groupBy('user_id') as $uid => $userTargets) {
             for ($m = 1; $m <= 12; $m++) {
                 $mTargets = $userTargets->where('reference_month', $m);
@@ -157,7 +189,6 @@ class DashboardReportService
             }
         }
 
-        // Processar PIs do ano
         foreach ($orders as $order) {
             $m = (int) $order->reference_month;
             if ($m < 1 or $m > 12) {
@@ -167,6 +198,8 @@ class DashboardReportService
             $isRealized = in_array($order->status, ['approved', 'invoiced'], true);
             $isPending = $order->status === 'pending';
             $inPeriod = ($month === 0 or $m === $month);
+            $countsForGoal = $order->invoicingType ? (bool) $order->invoicingType->counts_for_goal : true;
+            $useGoalValue = $countsForGoal || $isSpecificInvoicingType;
 
             $execId = (int) ($order->executive_id ?: 0);
             $execName = $order->executive?->name ?: 'Sem Executivo';
@@ -200,7 +233,8 @@ class DashboardReportService
                     $gross = (float) $item->total_price;
                     $net = round($gross * (1 - ($discPct / 100)), 2);
                     $basis = $vModel?->target_basis ?: 'net';
-                    $goal = $basis === 'gross' ? $gross : $net;
+                    $rawGoal = $basis === 'gross' ? $gross : $net;
+                    $goal = $useGoalValue ? $rawGoal : 0.0;
 
                     $slices[] = [
                         'vehicle_id' => $vId,
@@ -220,7 +254,8 @@ class DashboardReportService
                     $gross = (float) $order->gross_total;
                     $net = (float) $order->net_total;
                     $basis = $vModel?->target_basis ?: 'net';
-                    $goal = $basis === 'gross' ? $gross : $net;
+                    $rawGoal = $basis === 'gross' ? $gross : $net;
+                    $goal = $useGoalValue ? $rawGoal : 0.0;
 
                     $slices[] = [
                         'vehicle_id' => $vId,
@@ -328,7 +363,6 @@ class DashboardReportService
             $orderNet = round($orderNet, 2);
             $orderGoal = round($orderGoal, 2);
 
-            // Acumula no mes e no ano
             if ($isRealized) {
                 $monthly[$m]['realized_goal_basis'] += $orderGoal;
                 $monthly[$m]['realized_net'] += $orderNet;
@@ -342,6 +376,28 @@ class DashboardReportService
 
             if ($inPeriod) {
                 $this->addOrderToSummary($periodSummary, $orderGross, $orderNet, $orderGoal, $isRealized, $isPending);
+
+                $itKey = (int) ($order->invoicing_type_id ?: 0);
+                if (! isset($byInvoicingType[$itKey])) {
+                    $byInvoicingType[$itKey] = [
+                        'id' => $itKey,
+                        'name' => $order->invoicingType?->name ?: 'Sem Tipo',
+                        'color' => $order->invoicingType?->color ?: 'gray',
+                        'counts_for_goal' => $countsForGoal,
+                        'realized_net' => 0.0,
+                        'pending_net' => 0.0,
+                        'projected_net' => 0.0,
+                        'orders_count' => 0,
+                        'share_pct' => 0.0,
+                    ];
+                }
+                if ($isRealized) {
+                    $byInvoicingType[$itKey]['realized_net'] += $orderNet;
+                } elseif ($isPending) {
+                    $byInvoicingType[$itKey]['pending_net'] += $orderNet;
+                }
+                $byInvoicingType[$itKey]['projected_net'] += $orderNet;
+                $byInvoicingType[$itKey]['orders_count'] += 1;
 
                 if ($isRealized) {
                     $byExec[$execId]['realized_goal_basis'] += $orderGoal;
@@ -394,7 +450,6 @@ class DashboardReportService
             $maxMonthly = max($maxMonthly, $mRow['target'], $mRow['projected_goal_basis'], $mRow['realized_goal_basis']);
         }
 
-        // Top Executivo por Veiculo
         $topByVehicle = [];
         foreach ($byVehicle as $vRow) {
             if ($vRow['projected_goal_basis'] <= 0 and $vRow['realized_goal_basis'] <= 0) {
@@ -433,7 +488,6 @@ class DashboardReportService
         }
         usort($topByVehicle, fn ($a, $b) => ($b['vehicle_realized'] <=> $a['vehicle_realized']) ?: ($b['vehicle_projected'] <=> $a['vehicle_projected']));
 
-        // Ranking de Executivos
         $execRanking = [];
         foreach ($byExec as $eRow) {
             if ($eRow['target'] <= 0 and $eRow['projected_goal_basis'] <= 0 and $eRow['role'] !== 'executive') {
@@ -462,7 +516,6 @@ class DashboardReportService
         }
         usort($execRanking, fn ($a, $b) => ($b['realized_goal_basis'] <=> $a['realized_goal_basis']) ?: ($b['projected_goal_basis'] <=> $a['projected_goal_basis']));
 
-        // Grupos / Verticais com % de participacao
         $groupRows = array_values(array_filter($byGroup, fn ($g) => $g['projected_net'] > 0 or $g['realized_net'] > 0));
         $totalGroupBase = array_sum(array_map(fn ($g) => $g['realized_net'] > 0 ? $g['realized_net'] : $g['projected_net'], $groupRows));
         foreach ($groupRows as $i => $g) {
@@ -471,7 +524,15 @@ class DashboardReportService
         }
         usort($groupRows, fn ($a, $b) => ($b['realized_net'] <=> $a['realized_net']) ?: ($b['projected_net'] <=> $a['projected_net']));
 
-        // Top Clientes
+        $invRows = array_values(array_filter($byInvoicingType, fn ($r) => $r['orders_count'] > 0 || $r['projected_net'] > 0));
+        $totalInvBase = array_sum(array_map(fn ($r) => $r['projected_net'], $invRows));
+        foreach ($invRows as $i => $r) {
+            $invRows[$i]['realized_net'] = round($r['realized_net'], 2);
+            $invRows[$i]['pending_net'] = round($r['pending_net'], 2);
+            $invRows[$i]['projected_net'] = round($r['projected_net'], 2);
+            $invRows[$i]['share_pct'] = $totalInvBase > 0 ? round(($r['projected_net'] / $totalInvBase) * 100, 1) : 0.0;
+        }
+
         $clientRows = array_values($byClient);
         usort($clientRows, fn ($a, $b) => ($b['realized_net'] <=> $a['realized_net']) ?: ($b['projected_net'] <=> $a['projected_net']));
         $clientRows = array_slice($clientRows, 0, 8);
@@ -479,6 +540,7 @@ class DashboardReportService
         return [
             'year' => $year,
             'month' => $month,
+            'invoicing_type' => $invoicingType,
             'year_summary' => $yearSummary,
             'period_summary' => $periodSummary,
             'monthly' => array_values($monthly),
@@ -486,6 +548,8 @@ class DashboardReportService
             'top_by_vehicle' => $topByVehicle,
             'executives' => $execRanking,
             'groups' => $groupRows,
+            'by_invoicing_type' => $invRows,
+            'manager_teams' => app(\App\Services\ManagerTeamGoalService::class)->evaluate($byExec),
             'top_clients' => $clientRows,
             'mix' => $mix,
             'on_air_vs_digital' => $this->buildOnAirVsDigital($orders, $month, $groupFilter),
@@ -552,7 +616,7 @@ class DashboardReportService
         $s['avg_ticket'] = $s['realized_orders'] > 0 ? round($s['realized_net'] / $s['realized_orders'], 2) : 0.0;
     }
 
-        private function isDigitalGroup(?string $groupName): bool
+    private function isDigitalGroup(?string $groupName): bool
     {
         $g = mb_strtolower(trim((string) $groupName));
 
@@ -585,7 +649,6 @@ class DashboardReportService
             $vId = (int) ($order->vehicle_id ?: 0);
             $vName = $order->vehicle?->name ?: 'Veículo';
 
-            // Calcula quanto dentro da PI e Aproveitamento Digital vs On-Air
             $orderDigitalNet = 0.0;
             $orderOnAirNet = 0.0;
 
@@ -612,7 +675,6 @@ class DashboardReportService
                         $orderOnAirNet = round($orderOnAirNet + $lineNet, 2);
                     }
                 }
-                // Ajusta caso a soma das linhas tenha diferenca de arredondamento com net_total
                 $sumLines = round($orderDigitalNet + $orderOnAirNet, 2);
                 if ($sumLines <= 0 and $netTotal > 0) {
                     if ($this->isDigitalGroup($gName)) {

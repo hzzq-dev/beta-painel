@@ -20,6 +20,13 @@ use UnitEnum;
 
 class CrmContactTypeResource extends Resource
 {
+
+    public static function canAccess(): bool
+    {
+        $user = auth()->user();
+
+        return $user && (method_exists($user, 'canAccessCommercial') && $user->canAccessCommercial());
+    }
     protected static ?string $model = CrmContactType::class;
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-phone';

@@ -455,6 +455,12 @@
     $('edVeiNome').value = pi.veiculo.nome || '';
     $('edVeiSigla').value = pi.veiculo.sigla || '';
     $('edVeiGrupo').value = pi.veiculo.grupo || '';
+    if ($('edTipoFaturamento')) {
+      const defInv = pi.tipoFaturamentoId || window.PORTAL_DEFAULT_INVOICING_TYPE_ID || '';
+      $('edTipoFaturamento').value = defInv ? String(defInv) : ($('edTipoFaturamento').options[0]?.value || '');
+      pi.tipoFaturamentoId = $('edTipoFaturamento').value ? Number($('edTipoFaturamento').value) : null;
+      pi.tipoFaturamentoNome = $('edTipoFaturamento').options[$('edTipoFaturamento').selectedIndex]?.textContent || 'Normal';
+    }
     $('edVeiEmpresa').value = pi.veiculo.empresa || '';
     $('edVeiEndereco').value = pi.veiculo.endereco || '';
     $('edVeiCep').value = pi.veiculo.cep || '';
@@ -1072,9 +1078,11 @@
 
   function renderHistoricoTab() {
     const q = ($('buscaHistorico').value || '').trim().toLowerCase();
+    const invFilter = ($('filtroHistTipoFaturamento') && $('filtroHistTipoFaturamento').value) || '';
     const filtered = db.historico.filter((h) => {
+      if (invFilter && String(h.tipoFaturamentoId || '') !== String(invFilter)) return false;
       if (!q) return true;
-      return `${h.numero} ${h.cliente?.nome || ''} ${h.campanha || ''}`.toLowerCase().includes(q);
+      return `${h.numero} ${h.cliente?.nome || ''} ${h.campanha || ''} ${h.tipoFaturamentoNome || ''}`.toLowerCase().includes(q);
     });
     $('tbodyHistorico').innerHTML = filtered.map((h) => {
       const t = calcTotals(h);
@@ -1149,6 +1157,7 @@
       inicio: '',
       termino: '',
       modalidade: 'DIRETO',
+      tipoFaturamentoId: window.PORTAL_DEFAULT_INVOICING_TYPE_ID || null,
       agencia: { id: '', razao: '', endereco: '', cep: '', cidade: '', uf: '', cnpj: '', fone: '', descontoPadrao: 20 },
       cliente: { id: '', codigo: 0, tipoPessoa: 'PJ', nome: '', razao: '', cnpj: '', cpf: '', dataNascimento: '', endereco: '', cep: '', cidade: '', uf: '', emailNf: '', emailCob: '' },
       linhas: [{
@@ -1325,6 +1334,12 @@
   bindEd('edProduto', (v) => { pi.produto = v; });
   bindEd('edInicio', (v) => { pi.inicio = v; });
   bindEd('edTermino', (v) => { pi.termino = v; });
+  if ($('edTipoFaturamento')) {
+    $('edTipoFaturamento').addEventListener('change', (e) => {
+      pi.tipoFaturamentoId = e.target.value ? Number(e.target.value) : null;
+      pi.tipoFaturamentoNome = e.target.options[e.target.selectedIndex]?.textContent || 'Normal';
+    });
+  }
 
   $('btnModDireto').addEventListener('click', () => {
     pi.modalidade = 'DIRETO';
@@ -2037,7 +2052,7 @@
       $('relAno').value = String(pi.ano ?? now.getFullYear());
       $('relExecutivo').value = (CFG.user && CFG.user.name) ? CFG.user.name : '';
 
-      ['relMes', 'relAno', 'relGrupo', 'relVeiculo', 'relModalidade'].forEach((id) => {
+      ['relMes', 'relAno', 'relGrupo', 'relVeiculo', 'relExecutivo', 'relModalidade'].forEach((id) => {
         const el = $(id);
         if (el) {
           el.addEventListener('change', loadRelatorioTab);
@@ -2063,7 +2078,9 @@
       year: $('relAno').value,
       group_name: $('relGrupo').value,
       vehicle_id: $('relVeiculo').value,
-      billing_type: $('relModalidade').value
+      executive_id: ($('relExecutivo') && $('relExecutivo').tagName === 'SELECT') ? $('relExecutivo').value : '',
+      billing_type: $('relModalidade').value,
+      invoicing_type: $('relTipoFaturamento') ? $('relTipoFaturamento').value : 'all'
     });
     return params.toString();
   }
@@ -2088,6 +2105,43 @@
     $('relKpiMetaPct').textContent = s.attainment_pct !== null ? `${s.attainment_pct}%` : 'Sem meta';
     const projPart = s.projected_pct !== null ? ` • Proj.: <strong>${s.projected_pct}%</strong>` : '';
     $('relKpiMetaSub').innerHTML = `Meta: ${fmtBRL(s.target_total)}${projPart}`;
+
+        const mtBox = $('relManagerTeamsBox');
+    if (mtBox) {
+      const teams = Array.isArray(data.manager_teams) ? data.manager_teams : [];
+      if (teams.length > 0) {
+        mtBox.style.display = 'block';
+        mtBox.innerHTML = teams.map((mt) => {
+          const badgeBg = mt.status === 'met' ? '#dcfce7' : (mt.status === 'blocked' ? '#fee2e2' : '#fef3c7');
+          const badgeCol = mt.status === 'met' ? '#166534' : (mt.status === 'blocked' ? '#b91c1c' : '#b45309');
+          const membersHtml = (mt.members || []).map((m) => {
+            let rightTxt = '<span style="color:#64748b;font-size:11.5px;">Sem meta no período</span>';
+            if (m.has_target) {
+              rightTxt = m.met
+                ? `<span style="color:#15803d;font-weight:700;font-size:12px;">${m.attainment_pct}% • Meta Batida</span>`
+                : `<span style="color:#b91c1c;font-weight:700;font-size:12px;">${m.attainment_pct}% • Falta ${fmtBRL(m.gap_amount)}</span>`;
+            }
+            return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-radius:7px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12.5px;">
+              <strong>${esc(m.name)}</strong>
+              <div>${rightTxt}</div>
+            </div>`;
+          }).join('');
+          return `<div class="cr-card" style="margin-bottom:14px;border-left:4px solid ${badgeCol};">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+              <div>
+                <div class="cr-sec-title" style="margin:0;">Meta de Gerência — ${esc(mt.manager_name)}</div>
+                <div style="font-size:12px;color:#64748b;">Equipe: <strong>${mt.members_met}/${mt.members_with_target}</strong> bateram a meta${mt.require_team_goal ? ' • Trava 100% ativa' : ''}</div>
+              </div>
+              <span style="background:${badgeBg};color:${badgeCol};padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:800;">${esc(mt.status_label)}</span>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:6px;">${membersHtml}</div>
+          </div>`;
+        }).join('');
+      } else {
+        mtBox.style.display = 'none';
+        mtBox.innerHTML = '';
+      }
+    }
 
     $('relTbodyExec').innerHTML = (data.executives && data.executives.length)
       ? data.executives.map((r) => `
@@ -2131,13 +2185,14 @@
             <td><strong>${esc(o.pi_number)}</strong></td>
             <td>${esc(o.origin ?? 'Sistema')}</td>
             <td>${esc(statusMap[o.status] ?? o.status)}</td>
+            <td>${esc(o.executive_name || '—')}</td>
             <td>${esc(o.vehicle_name)}</td>
             <td>${esc(o.client_name)}</td>
             <td class="num">${fmtBRL(o.gross_total)}</td>
             <td class="num" style="font-weight:700;">${fmtBRL(o.net_total)}</td>
           </tr>
         `).join('')
-      : '<tr><td colspan="7" class="cr-empty">Nenhuma PI encontrada com os filtros atuais.</td></tr>';
+      : '<tr><td colspan="8" class="cr-empty">Nenhuma PI encontrada com os filtros atuais.</td></tr>';
   }
 
   async function loadRelatorioTab() {
@@ -2217,4 +2272,16 @@
   populateEditor();
   fitZoom();
   window.addEventListener('resize', fitZoom);
+
+  // INVOICING_TYPE_LISTENERS_V1
+  if ($('filtroHistTipoFaturamento')) {
+    $('filtroHistTipoFaturamento').addEventListener('change', () => {
+      if (typeof renderHistoricoTab === 'function') renderHistoricoTab();
+    });
+  }
+  if ($('relTipoFaturamento')) {
+    $('relTipoFaturamento').addEventListener('change', () => {
+      if (typeof loadRelatorioTab === 'function') loadRelatorioTab();
+    });
+  }
 })();

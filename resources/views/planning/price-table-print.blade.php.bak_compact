@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ $table->title }}</title>
+    <style>
+        body { font-family: Arial, sans-serif; font-size: 12px; color: #111827; margin: 24px; }
+        .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 12px; margin-bottom: 16px; }
+        .title { font-size: 18px; font-weight: bold; margin: 0 0 4px 0; }
+        .meta { font-size: 11px; color: #4b5563; }
+        table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        th, td { border: 1px solid #d1d5db; padding: 6px 8px; text-align: left; }
+        th { background: #f3f4f6; font-weight: bold; }
+        .num { text-align: right; white-space: nowrap; }
+        .no-print { margin-bottom: 12px; }
+        @media print { .no-print { display: none; } body { margin: 0; } }
+    </style>
+</head>
+<body>
+    <div class="no-print">
+        <button onclick="window.print()" style="padding:8px 14px;cursor:pointer;">Imprimir / Salvar PDF</button>
+    </div>
+    <div class="header">
+        <div>
+            <h1 class="title">{{ $table->title }}</h1>
+            <div class="meta">
+                Veículo: <strong>{{ $table->vehicle?->name ?? 'Geral' }}</strong>
+                @if($table->region_label) • Praça/Rede: <strong>{{ $table->region_label }}</strong> @endif
+                • Vigência: <strong>{{ $table->valid_from?->format('d/m/Y') ?? '-' }} a {{ $table->valid_until?->format('d/m/Y') ?? '-' }}</strong>
+            </div>
+        </div>
+        <div class="meta" style="text-align:right;">
+            @if($table->payment_terms) Pagamento: <strong>{{ $table->payment_terms }}</strong> @endif
+        </div>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Item / Programa / Faixa</th>
+                <th>Tipo</th>
+                <th>Formato</th>
+                <th>Freq. / Horário</th>
+                <th>Aproveitamento</th>
+                <th class="num">Valor Tabela</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($table->entries as $entry)
+                <tr>
+                    <td><strong>{{ $entry->name }}</strong></td>
+                    <td>{{ \App\Models\PriceTableEntry::entryTypeOptions()[$entry->entry_type] ?? $entry->entry_type }}</td>
+                    <td>{{ $entry->format_label ?? '-' }}</td>
+                    <td>{{ trim(($entry->frequency_schedule ?? '') . ' ' . ($entry->time_slot ?? '')) ?: '-' }}</td>
+                    <td>{{ $entry->monthly_delivery ?: ($entry->daily_delivery ?: '-') }}</td>
+                    <td class="num">R$ {{ number_format((float) $entry->base_price, 2, ',', '.') }}</td>
+                </tr>
+            @endforeach
+        </tbody>
+    </table>
+
+    @if($table->conversions->count())
+        <h3 style="margin-top:20px;margin-bottom:6px;">Critérios de Conversão por Secundagem</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Segundagem</th>
+                    <th class="num">Multiplicador</th>
+                    <th>Observação</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($table->conversions as $conv)
+                    <tr>
+                        <td>{{ $conv->duration_label }}</td>
+                        <td class="num">{{ number_format((float) $conv->multiplier, 2, ',', '.') }}x</td>
+                        <td>{{ $conv->notes ?? '-' }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
+    @if($table->general_conditions)
+        <h3 style="margin-top:20px;margin-bottom:6px;">Condições Gerais</h3>
+        <div style="white-space:pre-line;font-size:11px;color:#374151;">{{ $table->general_conditions }}</div>
+    @endif
+</body>
+</html>

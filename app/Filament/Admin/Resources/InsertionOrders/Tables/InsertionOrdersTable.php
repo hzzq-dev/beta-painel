@@ -4,6 +4,7 @@ namespace App\Filament\Admin\Resources\InsertionOrders\Tables;
 
 use App\Models\Agency;
 use App\Models\InsertionOrder;
+use App\Models\InvoicingType;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -51,6 +52,12 @@ class InsertionOrdersTable
                     ->badge()
                     ->color(fn (?string $state): string => $state === 'agency' ? 'warning' : 'gray')
                     ->formatStateUsing(fn (?string $state): string => $state === 'agency' ? 'Agência' : 'Direto'),
+                TextColumn::make('invoicingType.name')
+                    ->label('Tipo Faturamento')
+                    ->badge()
+                    ->color(fn (InsertionOrder $record): string => $record->invoicingType?->color ?: 'gray')
+                    ->placeholder('—')
+                    ->sortable(),
                 TextColumn::make('agency.name')
                     ->label('Agência')
                     ->wrap()
@@ -117,6 +124,11 @@ class InsertionOrdersTable
                         'direct' => 'Direto',
                         'agency' => 'Com Agência',
                     ]),
+                SelectFilter::make('invoicing_type_id')
+                    ->label('Tipo de Faturamento')
+                    ->options(fn (): array => InvoicingType::orderBy('sort_order')->orderBy('name')->pluck('name', 'id')->all())
+                    ->searchable()
+                    ->preload(),
                 SelectFilter::make('status')
                     ->label('Status')
                     ->options([

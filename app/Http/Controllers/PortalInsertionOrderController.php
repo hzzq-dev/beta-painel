@@ -6,6 +6,7 @@ use App\Models\Agency;
 use App\Models\Client;
 use App\Models\CommercialFormat;
 use App\Models\InsertionOrder;
+use App\Models\InvoicingType;
 use App\Models\Vehicle;
 use App\Models\VehicleGroup;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -19,7 +20,16 @@ use Illuminate\View\View;
 
 class PortalInsertionOrderController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request)
+    {
+        $u = $request->user();
+        if ($u && ! $u->canAccessCommercial() && $u->canAccessPlanning()) {
+            return redirect()->route('portal.planning.index');
+        }
+        return $this->renderPortalIndex($request);
+    }
+
+    private function renderPortalIndex(Request $request): View
     {
         return $this->renderPortal($request, null, false);
     }
@@ -62,6 +72,7 @@ class PortalInsertionOrderController extends Controller
             'inicio' => ['nullable', 'date'],
             'termino' => ['nullable', 'date'],
             'modalidade' => ['required', 'in:DIRETO,AGENCIA'],
+            'tipoFaturamentoId' => ['nullable', 'integer', 'exists:invoicing_types,id'],
             'prazo' => ['nullable', 'string', 'max:120'],
             'vencimento' => ['nullable', 'date'],
             'descontoPadrao' => ['nullable', 'numeric', 'min:0', 'max:100'],
@@ -97,6 +108,7 @@ class PortalInsertionOrderController extends Controller
             : null;
 
         $isAgency = $validated['modalidade'] === 'AGENCIA';
+        $invoicingTypeId = ! empty($validated['tipoFaturamentoId']) ? (int) $validated['tipoFaturamentoId'] : InvoicingType::defaultId();
         $agencyId = ($isAgency && isset($agenciaInput['id']) && is_numeric($agenciaInput['id']))
             ? Agency::whereKey((int) $agenciaInput['id'])->value('id')
             : null;
@@ -169,6 +181,7 @@ class PortalInsertionOrderController extends Controller
                 'manual_number' => $manualNumero,
                 'pi_number' => $piNumber,
                 'billing_type' => $isAgency ? 'agency' : 'direct',
+                'invoicing_type_id' => $invoicingTypeId,
                 'vehicle_id' => $vehicleId,
                 'client_id' => $clientId,
                 'agency_id' => $agencyId,
@@ -818,6 +831,9 @@ class PortalInsertionOrderController extends Controller
             'inicio' => optional($order->start_date)->format('Y-m-d') ?: '',
             'termino' => optional($order->end_date)->format('Y-m-d') ?: '',
             'modalidade' => $order->billing_type === 'agency' ? 'AGENCIA' : 'DIRETO',
+            'tipoFaturamentoId' => $order->invoicing_type_id ?: InvoicingType::defaultId(),
+            'tipoFaturamentoNome' => $order->invoicingType?->name ?: 'Normal',
+            'tipoFaturamentoCor' => $order->invoicingType?->color ?: 'primary',
             'agencia' => $ag,
             'cliente' => $cli,
             'linhas' => $linhas,
@@ -857,6 +873,9 @@ class PortalInsertionOrderController extends Controller
             'inicio' => '',
             'termino' => '',
             'modalidade' => 'DIRETO',
+            'tipoFaturamentoId' => InvoicingType::defaultId(),
+            'tipoFaturamentoNome' => 'Normal',
+            'tipoFaturamentoCor' => 'primary',
             'agencia' => [
                 'id' => '', 'razao' => '', 'endereco' => '', 'cep' => '', 'cidade' => '',
                 'uf' => '', 'cnpj' => '', 'fone' => '', 'descontoPadrao' => 20,

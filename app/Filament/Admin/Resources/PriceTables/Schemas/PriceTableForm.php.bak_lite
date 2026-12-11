@@ -1,0 +1,160 @@
+<?php
+
+namespace App\Filament\Admin\Resources\PriceTables\Schemas;
+
+use App\Models\CommercialFormat;
+use App\Models\PriceTable;
+use App\Models\PriceTableEntry;
+use App\Models\Vehicle;
+use Filament\Forms;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
+
+class PriceTableForm
+{
+    public static function configure(Schema $schema): Schema
+    {
+        return $schema->components([
+            Section::make('Identificação & Vigência da Tabela')
+                ->columns(3)
+                ->schema([
+                    Forms\Components\Select::make('vehicle_id')
+                        ->label('Veículo / Emissora')
+                        ->options(fn () => Vehicle::orderBy('name')->pluck('name', 'id')->toArray())
+                        ->searchable()
+                        ->preload(),
+                    Forms\Components\TextInput::make('title')
+                        ->label('Título da Tabela')
+                        ->required()
+                        ->maxLength(255)
+                        ->placeholder('Ex: Rádio Liberdade — Out/2026 a Mar/2027')
+                        ->columnSpan(2),
+                    Forms\Components\TextInput::make('region_label')
+                        ->label('Praça / Rede / Região')
+                        ->maxLength(120)
+                        ->placeholder('Ex: Porto Alegre (RS), Rede Praia, Rede RS'),
+                    Forms\Components\DatePicker::make('valid_from')
+                        ->label('Vigência Início')
+                        ->default('2026-10-01'),
+                    Forms\Components\DatePicker::make('valid_until')
+                        ->label('Vigência Fim')
+                        ->default('2027-03-31'),
+                    Forms\Components\TextInput::make('payment_terms')
+                        ->label('Condições de Pagamento')
+                        ->maxLength(255)
+                        ->default('10 dias fora a quinzena'),
+                    Forms\Components\FileUpload::make('source_pdf_path')
+                        ->label('PDF / Tabela Original de Referência')
+                        ->disk('public')
+                        ->directory('planning/price-tables')
+                        ->acceptedFileTypes(['application/pdf', '.pdf'])
+                        ->columnSpan(2),
+                    Forms\Components\Toggle::make('is_active')
+                        ->label('Tabela Ativa')
+                        ->default(true),
+                    Forms\Components\Textarea::make('general_conditions')
+                        ->label('Condições Gerais & Observações da Tabela')
+                        ->rows(3)
+                        ->columnSpanFull(),
+                ]),
+
+            Section::make('Itens de Tabela — Avulso, Programas & Patrocínios')
+                ->schema([
+                    Forms\Components\Repeater::make('entries')
+                        ->label('Itens da Tabela de Preços')
+                        ->relationship('entries')
+                        ->columns(4)
+                        ->collapsible()
+                        ->cloneable()
+                        ->schema([
+                            Forms\Components\Select::make('entry_type')
+                                ->label('Tipo')
+                                ->options(PriceTableEntry::entryTypeOptions())
+                                ->default('avulso')
+                                ->required(),
+                            Forms\Components\TextInput::make('name')
+                                ->label('Programa / Produto / Faixa')
+                                ->required()
+                                ->maxLength(255)
+                                ->columnSpan(2),
+                            Forms\Components\TextInput::make('format_label')
+                                ->label('Formato / Secundagem')
+                                ->maxLength(120)
+                                ->placeholder('Ex: 30", 60", 01 hora, Story'),
+                            Forms\Components\Select::make('vehicle_id')
+                                ->label('Veículo Específico (se rede/praça)')
+                                ->options(fn () => Vehicle::orderBy('name')->pluck('name', 'id')->toArray())
+                                ->searchable(),
+                            Forms\Components\Select::make('commercial_format_id')
+                                ->label('Formato Comercial Vinculado')
+                                ->options(fn () => CommercialFormat::orderBy('name')->pluck('name', 'id')->toArray())
+                                ->searchable(),
+                            Forms\Components\TextInput::make('frequency_schedule')
+                                ->label('Frequência')
+                                ->maxLength(120)
+                                ->placeholder('Ex: seg/sex, seg/sáb, dom'),
+                            Forms\Components\TextInput::make('time_slot')
+                                ->label('Horário / Faixa')
+                                ->maxLength(120)
+                                ->placeholder('Ex: 06h às 19h, 08h às 11h'),
+                            Forms\Components\TextInput::make('quota_label')
+                                ->label('Cota')
+                                ->maxLength(80)
+                                ->placeholder('Ex: Cota 4, 1/4, 1/2'),
+                            Forms\Components\TextInput::make('daily_delivery')
+                                ->label('Aproveitamento Diário')
+                                ->maxLength(255)
+                                ->placeholder('Ex: 1 cit 5" abert/encer + 2 com 30"'),
+                            Forms\Components\TextInput::make('monthly_delivery')
+                                ->label('Aproveitamento Mensal')
+                                ->maxLength(255)
+                                ->placeholder('Ex: 44 com 30" + 22 texto ao vivo'),
+                            Forms\Components\TextInput::make('base_price')
+                                ->label('Valor Tabela (R$)')
+                                ->numeric()
+                                ->prefix('R$')
+                                ->default(0)
+                                ->required(),
+                            Forms\Components\FileUpload::make('slide_template_path')
+                                ->label('Slide Pronto / Arte do Item (.pptx ou imagem)')
+                                ->disk('public')
+                                ->directory('planning/slides')
+                                ->columnSpan(2),
+                            Forms\Components\TextInput::make('observations')
+                                ->label('Observação / Regra do Item')
+                                ->maxLength(500)
+                                ->columnSpan(2),
+                            Forms\Components\Toggle::make('is_active')
+                                ->label('Ativo')
+                                ->default(true),
+                        ]),
+                ]),
+
+            Section::make('Critérios de Conversão por Secundagem')
+                ->schema([
+                    Forms\Components\Repeater::make('conversions')
+                        ->label('Multiplicadores de Secundagem')
+                        ->relationship('conversions')
+                        ->default(PriceTable::defaultConversions())
+                        ->columns(4)
+                        ->schema([
+                            Forms\Components\TextInput::make('duration_label')
+                                ->label('Segundagem')
+                                ->required()
+                                ->maxLength(30)
+                                ->placeholder('Ex: 05", 15", 60"'),
+                            Forms\Components\TextInput::make('multiplier')
+                                ->label('Multiplicador (sobre 30")')
+                                ->numeric()
+                                ->step('0.01')
+                                ->required()
+                                ->placeholder('Ex: 0.40, 1.80'),
+                            Forms\Components\TextInput::make('notes')
+                                ->label('Regra / Descrição')
+                                ->maxLength(255)
+                                ->columnSpan(2),
+                        ]),
+                ]),
+        ]);
+    }
+}

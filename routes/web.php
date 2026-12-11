@@ -54,3 +54,14 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/api/portal/crm/activities/{activity}/followup', [\App\Http\Controllers\PortalCrmController::class, 'updateFollowup'])->name('portal.crm.api.activities.followup');
     Route::get('/api/portal/crm/reports', [\App\Http\Controllers\PortalCrmController::class, 'reports'])->name('portal.crm.api.reports');
 });
+
+Route::middleware(['auth'])->group(function () {
+    Route::get('/planejamento', [\App\Http\Controllers\PortalPlanningController::class, 'index'])->name('portal.planning.index');
+    Route::get('/api/portal/planejamento/bootstrap', [\App\Http\Controllers\PortalPlanningController::class, 'bootstrap'])->name('portal.planning.api.bootstrap');
+    Route::post('/api/portal/planejamento/propostas', [\App\Http\Controllers\PortalPlanningController::class, 'saveProposal'])->name('portal.planning.api.save');
+    Route::delete('/api/portal/planejamento/propostas/{proposal}', [\App\Http\Controllers\PortalPlanningController::class, 'deleteProposal'])->name('portal.planning.api.delete');
+    Route::get('/planejamento/propostas/{proposal}/pptx', [\App\Http\Controllers\PortalPlanningController::class, 'exportPptx'])->name('portal.planning.pptx');
+    Route::post('/api/portal/planejamento/propostas/{proposal}/converter-pis', [\App\Http\Controllers\PortalPlanningController::class, 'convertToPis'])->name('portal.planning.api.convert');
+});
+
+Route::middleware(['web', 'auth'])->get('/admin/price-tables/{priceTable}/pdf', [\App\Http\Controllers\PriceTablePdfController::class, 'show'])->name('admin.price-tables.pdf');

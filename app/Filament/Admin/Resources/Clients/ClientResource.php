@@ -16,6 +16,13 @@ use UnitEnum;
 
 class ClientResource extends Resource
 {
+
+    public static function canAccess(): bool
+    {
+        $user = auth()->user();
+
+        return $user && ((method_exists($user, 'canAccessCommercial') && $user->canAccessCommercial()) || (method_exists($user, 'canAccessPlanning') && $user->canAccessPlanning()));
+    }
     protected static ?string $model = Client::class;
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-building-office-2';

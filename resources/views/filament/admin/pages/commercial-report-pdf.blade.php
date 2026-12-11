@@ -136,6 +136,7 @@
             <th>Veículo</th>
             <th>Cliente</th>
             <th>Modalidade</th>
+                <th>Tipo Fat.</th>
             <th class="num">Bruto</th>
             <th class="num">Líquido</th>
         </tr>
@@ -151,11 +152,12 @@
                 <td>{{ $oRow['vehicle_name'] }}</td>
                 <td>{{ $oRow['client_name'] }}</td>
                 <td>{{ $oRow['billing_type'] }}</td>
+                <td>{{ $oRow['invoicing_type'] ?? 'Normal' }}</td>
                 <td class="num">R$ {{ number_format($oRow['gross_total'], 2, ',', '.') }}</td>
                 <td class="num"><strong>R$ {{ number_format($oRow['net_total'], 2, ',', '.') }}</strong></td>
             </tr>
         @empty
-            <tr><td colspan="10" style="text-align:center;">Nenhuma PI encontrada com os filtros atuais.</td></tr>
+            <tr><td colspan="11" style="text-align:center;">Nenhuma PI encontrada com os filtros atuais.</td></tr>
         @endforelse
     </tbody>
 </table>

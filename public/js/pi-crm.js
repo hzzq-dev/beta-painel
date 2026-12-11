@@ -275,6 +275,14 @@
     const metaHtml = t.target > 0
       ? `Realizado: <strong>${fmtBRL(t.realized)}</strong><br>Meta: <strong>${fmtBRL(t.target)}</strong>`
       : `PIs no mês: <strong>${fmtBRL(t.pi_total)}</strong><br>CRM fechado: <strong>${fmtBRL(t.crm_closed_total)}</strong><br><span style="color:#d97706;">Sem meta cadastrada para ${esc(t.label)}</span>`;
+    if (t.team_lock && t.team_lock.enabled) {
+      const tl = t.team_lock;
+      if (tl.members_with_target > 0 && tl.all_met) {
+        metaHtml += '<div style="margin-top:6px;padding:4px 8px;border-radius:6px;background:#dcfce7;color:#166534;font-weight:700;font-size:11.5px;">Equipe 100% (' + tl.members_met + '/' + tl.members_with_target + ') — Meta Batida</div>';
+      } else if (tl.members_with_target > 0) {
+        metaHtml += '<div style="margin-top:6px;padding:5px 8px;border-radius:6px;background:#fee2e2;color:#b91c1c;font-weight:700;font-size:11.5px;">Trava Equipe: ' + tl.members_met + '/' + tl.members_with_target + ' bateram<br><span style="font-weight:600;">Pendente: ' + esc((tl.missing || []).join(', ')) + '</span></div>';
+      }
+    }
     $('gaugeMetaText').innerHTML = metaHtml;
   }
 

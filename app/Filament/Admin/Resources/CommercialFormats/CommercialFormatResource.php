@@ -16,6 +16,13 @@ use UnitEnum;
 
 class CommercialFormatResource extends Resource
 {
+
+    public static function canAccess(): bool
+    {
+        $user = auth()->user();
+
+        return $user && ((method_exists($user, 'canAccessCommercial') && $user->canAccessCommercial()) || (method_exists($user, 'canAccessPlanning') && $user->canAccessPlanning()));
+    }
     protected static ?string $model = CommercialFormat::class;
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-tag';

@@ -1,4 +1,14 @@
 <x-filament-panels::page>
+@if (! $this->canSeeCommercial)
+    <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:24px;">
+        <h2 style="margin:0 0 6px;font-size:18px;font-weight:800;color:#0f172a;">Painel de Administração — Planejamento</h2>
+        <p style="margin:0 0 16px;font-size:13.5px;color:#475569;">Gerencie o Mídia Kit institucional dos veículos, os produtos comerciais, entregas de aproveitamento e modificadores de proposta.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <a href="{{ \App\Filament\Admin\Resources\PlanProducts\PlanProductResource::getUrl('index') }}" style="background:#d97706;color:#fff;padding:9px 16px;border-radius:8px;font-weight:700;font-size:13px;text-decoration:none;">Produtos & Aproveitamentos</a>
+            <a href="{{ \App\Filament\Admin\Resources\Vehicles\VehicleResource::getUrl('index') }}" style="background:#0f172a;color:#fff;padding:9px 16px;border-radius:8px;font-weight:700;font-size:13px;text-decoration:none;">Veículos & Mídia Kit (.pptx)</a>
+        </div>
+    </div>
+@else
 @php
     $data = $this->dashboardData;
     $ys = $data['year_summary'];
@@ -113,6 +123,18 @@
                         <option value="all">Direto + Agência</option>
                         <option value="direct">Somente Direto</option>
                         <option value="agency">Somente Agência</option>
+                    </x-filament::input.select>
+                </x-filament::input.wrapper>
+            </div>
+            <div>
+                <label class="db-label">Tipo de Faturamento</label>
+                <x-filament::input.wrapper>
+                    <x-filament::input.select wire:model.live="invoicingType">
+                        <option value="all">Todos os Tipos</option>
+                        <option value="goal_only">Somente Faturáveis (Meta)</option>
+                        @foreach ($this->filterOptions['invoicing_types'] as $itId => $itName)
+                            <option value="{{ $itId }}">{{ $itName }}</option>
+                        @endforeach
                     </x-filament::input.select>
                 </x-filament::input.wrapper>
             </div>
@@ -468,4 +490,51 @@
         </div>
     </div>
 </div>
+
+    @php $__invSummary = $this->dashboardData['by_invoicing_type'] ?? []; @endphp
+    @if (! empty($__invSummary))
+        <div style="margin-top:18px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px 18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <strong style="font-size:14px;color:#0f172a;">Resumo por Tipo de Faturamento</strong>
+                <span style="font-size:11.5px;color:#64748b;">Tipos marcados com "Meta" somam no atingimento geral</span>
+            </div>
+            <div style="overflow-x:auto;">
+                <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+                    <thead>
+                        <tr style="border-bottom:1px solid #e2e8f0;text-align:left;color:#64748b;font-size:11px;text-transform:uppercase;">
+                            <th style="padding:7px 8px;">Tipo</th>
+                            <th style="padding:7px 8px;">Regra Meta</th>
+                            <th style="padding:7px 8px;text-align:right;">Qtd. PIs</th>
+                            <th style="padding:7px 8px;text-align:right;">Realizado Líq.</th>
+                            <th style="padding:7px 8px;text-align:right;">Aguardando Líq.</th>
+                            <th style="padding:7px 8px;text-align:right;">Projetado Líq.</th>
+                            <th style="padding:7px 8px;text-align:right;">Partic.</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($__invSummary as $__row)
+                            <tr style="border-bottom:1px solid #f1f5f9;">
+                                <td style="padding:8px;font-weight:700;color:#0f172a;">{{ $__row['name'] }}</td>
+                                <td style="padding:8px;">
+                                    @if ($__row['counts_for_goal'])
+                                        <span style="background:#dcfce7;color:#166534;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;">Conta na Meta</span>
+                                    @else
+                                        <span style="background:#f1f5f9;color:#475569;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;">Fora da Meta</span>
+                                    @endif
+                                </td>
+                                <td style="padding:8px;text-align:right;">{{ $__row['orders_count'] }}</td>
+                                <td style="padding:8px;text-align:right;">R$ {{ number_format($__row['realized_net'], 2, ',', '.') }}</td>
+                                <td style="padding:8px;text-align:right;">R$ {{ number_format($__row['pending_net'], 2, ',', '.') }}</td>
+                                <td style="padding:8px;text-align:right;font-weight:700;">R$ {{ number_format($__row['projected_net'], 2, ',', '.') }}</td>
+                                <td style="padding:8px;text-align:right;">{{ number_format($__row['share_pct'], 1, ',', '.') }}%</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    @endif
+
+    @include('filament.admin.partials.manager-teams-card', ['managerTeams' => $this->dashboardData['manager_teams'] ?? []])
+@endif
 </x-filament-panels::page>

@@ -60,25 +60,45 @@ class PortalCrmController extends Controller
         return null;
     }
 
+        protected function allowedExecutiveIds(?User $user): array
+    {
+        if (! $user) {
+            return [];
+        }
+        if ($this->isAdmin($user)) {
+            return User::where('is_active', true)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        }
+        $ids = [(int) $user->id];
+        if (Schema::hasColumn('users', 'manager_id')) {
+            $subIds = User::where('manager_id', $user->id)
+                ->where('is_active', true)
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+            $ids = array_values(array_unique(array_merge($ids, $subIds)));
+        }
+        return $ids;
+    }
+
     protected function resolveTargetUserId(Request $request): int
     {
         $user = $request->user();
-        if ($this->isAdmin($user) && $request->filled('user_id') && is_numeric($request->input('user_id'))) {
+        $allowed = $this->allowedExecutiveIds($user);
+        if ($request->filled('user_id') && is_numeric($request->input('user_id'))) {
             $reqId = (int) $request->input('user_id');
-            if ($reqId > 0 && User::whereKey($reqId)->exists()) {
+            if (in_array($reqId, $allowed, true)) {
                 return $reqId;
             }
         }
         return (int) $user->id;
     }
 
-    public function index(Request $request): View
+        public function index(Request $request): View
     {
         $user = $request->user();
-        $isAdmin = $this->isAdmin($user);
-        $executives = $isAdmin
-            ? User::orderBy('name')->get(['id', 'name'])
-            : collect([['id' => $user->id, 'name' => $user->name]]);
+        $isAdmin = $this->isAdmin($user) || (method_exists($user, 'isAdminOrManager') && $user->isAdminOrManager());
+        $allowedIds = $this->allowedExecutiveIds($user);
+        $executives = User::whereIn('id', $allowedIds)->orderBy('name')->get(['id', 'name']);
 
         return view('portal.crm', [
             'user' => $user,
@@ -445,7 +465,7 @@ class PortalCrmController extends Controller
         return $q->distinct()->pluck($clientCol)->map(fn ($id) => (int) $id)->all();
     }
 
-    protected function getPiMonthlySales(int $userId, int $month, int $year): array
+    protected function getPiMonthlySales(int $userId, int $month, int $year, bool $goalOnly = false): array
     {
         if (! Schema::hasTable('insertion_orders')) {
             return ['total' => 0.0, 'rows' => []];
@@ -462,6 +482,14 @@ class PortalCrmController extends Controller
         $q = DB::table('insertion_orders as io')
             ->leftJoin('clients as c', 'c.id', '=', 'io.client_id')
             ->leftJoin('vehicles as v', 'v.id', '=', 'io.vehicle_id');
+        if (Schema::hasTable('invoicing_types') && in_array('invoicing_type_id', $this->tableColumns('insertion_orders'), true)) {
+            $q->leftJoin('invoicing_types as it', 'it.id', '=', 'io.invoicing_type_id');
+            if ($goalOnly) {
+                $q->where(function ($sub) {
+                    $sub->whereNull('io.invoicing_type_id')->orWhere('it.counts_for_goal', true);
+                });
+            }
+        }
 
         if ($userCol) {
             $q->where("io.{$userCol}", $userId);
@@ -512,7 +540,7 @@ class PortalCrmController extends Controller
 
     protected function buildThermometer(int $userId, int $month, int $year): array
     {
-        $piSales = $this->getPiMonthlySales($userId, $month, $year);
+        $piSales = $this->getPiMonthlySales($userId, $month, $year, true);
         $crmClosed = (float) CrmActivity::where('user_id', $userId)
             ->whereHas('situation', fn ($q) => $q->where('is_closed_deal', true))
             ->whereMonth('activity_date', $month)
@@ -523,6 +551,47 @@ class PortalCrmController extends Controller
         $realized = $piSales['total'] > 0 ? $piSales['total'] : $crmClosed;
         $percent = $target > 0 ? round(($realized / $target) * 100, 1) : 0.0;
 
+                $teamLock = null;
+        if (Schema::hasColumn('users', 'manager_id') && Schema::hasColumn('users', 'require_team_goal')) {
+            $targetUser = User::with(['subordinates' => fn ($q) => $q->where('is_active', true)->orderBy('name')])->find($userId);
+            if ($targetUser && ($targetUser->require_team_goal || $targetUser->subordinates->isNotEmpty())) {
+                $teamRealized = $realized;
+                $teamTarget = $target;
+                $withTarget = 0;
+                $metCount = 0;
+                $missing = [];
+                foreach ($targetUser->subordinates as $sub) {
+                    $subPi = $this->getPiMonthlySales((int) $sub->id, $month, $year, true);
+                    $subT = $this->getExecutiveMonthlyTarget((int) $sub->id, $month, $year);
+                    $teamRealized += $subPi['total'];
+                    $teamTarget += $subT;
+                    if ($subT > 0) {
+                        $withTarget++;
+                        if (round($subPi['total'], 2) >= round($subT, 2)) {
+                            $metCount++;
+                        } else {
+                            $missing[] = $sub->name . ' (' . round(($subPi['total'] / $subT) * 100, 1) . '%)';
+                        }
+                    }
+                }
+                if ($targetUser->subordinates->isNotEmpty()) {
+                    $realized = $teamRealized;
+                    $target = $teamTarget;
+                    $percent = $target > 0 ? round(($realized / $target) * 100, 1) : 0.0;
+                    $ownOk = ($this->getExecutiveMonthlyTarget($userId, $month, $year) <= 0)
+                        || (round($piSales['total'], 2) >= round($this->getExecutiveMonthlyTarget($userId, $month, $year), 2));
+                    $allMet = ($withTarget === 0 || $metCount === $withTarget) && $ownOk;
+                    $teamLock = [
+                        'enabled' => (bool) $targetUser->require_team_goal,
+                        'members_with_target' => $withTarget,
+                        'members_met' => $metCount,
+                        'all_met' => $allMet,
+                        'missing' => $missing,
+                    ];
+                }
+            }
+        }
+
         return [
             'month' => $month,
             'year' => $year,
@@ -532,6 +601,7 @@ class PortalCrmController extends Controller
             'realized' => round($realized, 2),
             'target' => round($target, 2),
             'percent' => $percent,
+            'team_lock' => $teamLock,
         ];
     }
 

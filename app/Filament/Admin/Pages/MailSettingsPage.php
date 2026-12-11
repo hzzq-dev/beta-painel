@@ -46,7 +46,7 @@ class MailSettingsPage extends Page
     {
         $user = auth()->user();
 
-        return $user !== null and$user->isAdminOrManager();
+        return $user && method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin();
     }
 
     public function mount(): void

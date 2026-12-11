@@ -37,6 +37,9 @@
 
       <nav class="portal-primary-nav" aria-label="Navegação Principal">
         <a href="{{ route('portal.orders.index') }}" class="portal-primary-btn">PI (Inclusão/Criação)</a>
+        @if ($user->canAccessPlanning())
+          <a href="{{ route('portal.planning.index') }}" class="portal-primary-btn">Planejamento</a>
+        @endif
         <a href="{{ route('portal.crm.index') }}" class="portal-primary-btn is-active">CRM</a>
         <a href="{{ route('portal.orders.index') }}?tab=financeiro" class="portal-primary-btn">Meu Financeiro</a>
       </nav>
@@ -68,7 +71,7 @@
       </div>
 
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-        @if($isAdmin)
+        @if(count($executives) > 1)
           <label style="font-size:12px;font-weight:700;color:#475569;">Executivo:</label>
           <select id="crmExecSelect" class="crm-select" style="width:auto;min-width:190px;">
             @foreach($executives as $ex)

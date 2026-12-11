@@ -12,7 +12,8 @@ class PortalAuthController extends Controller
     public function showLogin(): View|RedirectResponse
     {
         if (Auth::check()) {
-            return redirect()->route('portal.orders.index');
+            $u = Auth::user();
+            return redirect()->route(($u && ! $u->canAccessCommercial() && $u->canAccessPlanning()) ? 'portal.planning.index' : 'portal.orders.index');
         }
 
         return view('portal.login');
@@ -32,7 +33,9 @@ class PortalAuthController extends Controller
         if (Auth::attempt([...$credentials, 'is_active' => true], false)) {
             $request->session()->regenerate();
 
-            return redirect()->intended(route('portal.orders.index'));
+            $u = Auth::user();
+            $defaultRoute = ($u && ! $u->canAccessCommercial() && $u->canAccessPlanning()) ? route('portal.planning.index') : route('portal.orders.index');
+            return redirect()->intended($defaultRoute);
         }
 
         return back()

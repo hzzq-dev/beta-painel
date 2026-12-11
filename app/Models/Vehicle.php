@@ -20,6 +20,19 @@ class Vehicle extends Model
         'logo_path',
         'logo_mode',
         'email',
+        'website_url',
+        'pptx_bg_color',
+        'pptx_accent_color',
+        'pptx_text_color',
+        'pptx_dark_theme',
+        'pptx_bg_image_path',
+        'pptx_cover_image_path',
+        'institutional_headline',
+        'institutional_text',
+        'audience_summary',
+        'audience_source',
+        'social_metrics',
+        'coverage_summary',
         'phone',
         'address',
         'zip_code',
@@ -33,6 +46,7 @@ class Vehicle extends Model
     {
         return [
             'is_active' => 'boolean',
+            'pptx_dark_theme' => 'boolean',
             'media_channels' => 'array',
         ];
     }
@@ -80,6 +94,11 @@ class Vehicle extends Model
     public function insertionOrders(): HasMany
     {
         return $this->hasMany(InsertionOrder::class);
+    }
+
+    public function planProducts(): HasMany
+    {
+        return $this->hasMany(PlanProduct::class);
     }
 
     public function activeMediaChannels(): array

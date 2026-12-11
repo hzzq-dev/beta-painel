@@ -103,6 +103,18 @@
                     </x-filament::input.select>
                 </x-filament::input.wrapper>
             </div>
+            <div>
+                <label class="fp-field-label">Tipo de Faturamento</label>
+                <x-filament::input.wrapper>
+                    <x-filament::input.select wire:model.live="invoicingType">
+                        <option value="all">Todos os Tipos</option>
+                        <option value="goal_only">Somente Faturáveis (Meta)</option>
+                        @foreach ($this->filterOptions['invoicing_types'] as $itId => $itName)
+                            <option value="{{ $itId }}">{{ $itName }}</option>
+                        @endforeach
+                    </x-filament::input.select>
+                </x-filament::input.wrapper>
+            </div>
         </div>
     </x-filament::section>
 
@@ -291,4 +303,48 @@
         </div>
     </x-filament::section>
 </div>
+
+    @php $__repInv = $this->reportData['invoicing_types'] ?? []; @endphp
+    @if (! empty($__repInv))
+        <div style="margin-top:18px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px 18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <strong style="font-size:14px;color:#0f172a;">Resumo por Tipo de Faturamento</strong>
+                <span style="font-size:11.5px;color:#64748b;">Consolidado do mês filtrado</span>
+            </div>
+            <div style="overflow-x:auto;">
+                <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+                    <thead>
+                        <tr style="border-bottom:1px solid #e2e8f0;text-align:left;color:#64748b;font-size:11px;text-transform:uppercase;">
+                            <th style="padding:7px 8px;">Tipo de Faturamento</th>
+                            <th style="padding:7px 8px;">Regra Meta</th>
+                            <th style="padding:7px 8px;text-align:right;">Qtd. PIs</th>
+                            <th style="padding:7px 8px;text-align:right;">Realizado Líq.</th>
+                            <th style="padding:7px 8px;text-align:right;">Aguardando Líq.</th>
+                            <th style="padding:7px 8px;text-align:right;">Projetado Líq.</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($__repInv as $__row)
+                            <tr style="border-bottom:1px solid #f1f5f9;">
+                                <td style="padding:8px;font-weight:700;color:#0f172a;">{{ $__row['name'] }}</td>
+                                <td style="padding:8px;">
+                                    @if ($__row['counts_for_goal'])
+                                        <span style="background:#dcfce7;color:#166534;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;">Conta na Meta</span>
+                                    @else
+                                        <span style="background:#f1f5f9;color:#475569;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;">Fora da Meta</span>
+                                    @endif
+                                </td>
+                                <td style="padding:8px;text-align:right;">{{ $__row['projected_orders'] }}</td>
+                                <td style="padding:8px;text-align:right;">R$ {{ number_format($__row['realized_net'], 2, ',', '.') }}</td>
+                                <td style="padding:8px;text-align:right;">R$ {{ number_format($__row['pending_net'], 2, ',', '.') }}</td>
+                                <td style="padding:8px;text-align:right;font-weight:700;">R$ {{ number_format($__row['projected_net'], 2, ',', '.') }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    @endif
+
+    @include('filament.admin.partials.manager-teams-card', ['managerTeams' => $this->reportData['manager_teams'] ?? []])
 </x-filament-panels::page>

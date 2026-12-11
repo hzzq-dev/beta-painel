@@ -3,6 +3,7 @@
 namespace App\Filament\Admin\Pages;
 
 use App\Filament\Admin\Resources\ExecutiveTargets\ExecutiveTargetResource;
+use App\Models\InvoicingType;
 use App\Models\VehicleGroup;
 use App\Services\DashboardReportService;
 use BackedEnum;
@@ -27,29 +28,48 @@ class Dashboard extends BaseDashboard
 
     public string $billingType = 'all';
 
+    public string $invoicingType = 'all';
+
     public function mount(): void
     {
         $this->year = (int) request()->query('year', now()->year);
         $this->month = (int) request()->query('month', 0);
         $this->groupName = (string) request()->query('group_name', '');
         $this->billingType = (string) request()->query('billing_type', 'all');
+        $this->invoicingType = (string) request()->query('invoicing_type', 'all');
+    }
+
+    public function getCanSeeCommercialProperty(): bool
+    {
+        $u = auth()->user();
+
+        return $u && method_exists($u, 'canAccessCommercial') && $u->canAccessCommercial();
     }
 
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('planning_products')
+                ->label('Produtos & Aproveitamentos')
+                ->icon('heroicon-o-sparkles')
+                ->color('warning')
+                ->visible(fn (): bool => (bool) (auth()->user()?->canAccessPlanning() ?? false))
+                ->url(fn (): string => \App\Filament\Admin\Resources\PlanProducts\PlanProductResource::getUrl('index')),
             Action::make('targets')
+                ->visible(fn (): bool => $this->canSeeCommercial)
                 ->label('Metas Mensais')
                 ->icon('heroicon-o-chart-bar')
                 ->color('gray')
                 ->url(fn (): string => ExecutiveTargetResource::getUrl('index')),
             Action::make('report')
+                ->visible(fn (): bool => $this->canSeeCommercial)
                 ->label('Relatório Financeiro')
                 ->icon('heroicon-o-presentation-chart-line')
                 ->color('primary')
                 ->url(fn (): string => CommercialReportPage::getUrl([
                     'year' => $this->year,
                     'month' => $this->month > 0 ? $this->month : now()->month,
+                    'invoicing_type' => $this->invoicingType,
                 ])),
         ];
     }
@@ -65,7 +85,8 @@ class Dashboard extends BaseDashboard
             $this->year,
             $this->month,
             $this->groupName,
-            $this->billingType
+            $this->billingType,
+            $this->invoicingType
         );
     }
 
@@ -79,6 +100,7 @@ class Dashboard extends BaseDashboard
                 9 => 'Setembro', 10 => 'Outubro', 11 => 'Novembro', 12 => 'Dezembro',
             ],
             'groups' => VehicleGroup::where('is_active', true)->orderBy('name')->pluck('name', 'name')->all(),
+            'invoicing_types' => InvoicingType::orderBy('sort_order')->orderBy('name')->pluck('name', 'id')->all(),
         ];
     }
 }

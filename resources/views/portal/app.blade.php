@@ -45,6 +45,9 @@
         PI (Inclusão/Criação)
         <span class="portal-caret">▾</span>
       </button>
+      @if (auth()->user()?->canAccessPlanning())
+        <a href="{{ route('portal.planning.index') }}" class="portal-primary-btn">Planejamento</a>
+      @endif
       <a href="{{ route('portal.crm.index') }}" class="portal-primary-btn">
         CRM
       </a>
@@ -181,9 +184,17 @@
                 <label for="edCampanha">Campanha</label>
                 <input id="edCampanha" type="text" />
               </div>
-              <div class="field span-2">
+                            <div class="field">
                 <label for="edProduto">Produto</label>
                 <input id="edProduto" type="text" />
+              </div>
+              <div class="field">
+                <label for="edTipoFaturamento">Tipo de Faturamento</label>
+                <select id="edTipoFaturamento">
+                  @foreach (\App\Models\InvoicingType::where('is_active', true)->orderBy('sort_order')->orderBy('name')->get() as $invType)
+                    <option value="{{ $invType->id }}">{{ $invType->name }}</option>
+                  @endforeach
+                </select>
               </div>
               <div class="field">
                 <label for="edInicio">Início</label>
@@ -530,6 +541,12 @@
         <div class="card-header">
           <span class="card-title">Histórico de PIs Salvos</span>
           <input id="buscaHistorico" type="text" placeholder="Buscar por nº PI, cliente ou campanha..." style="min-width:240px; padding:6px 9px; border:1px solid var(--border); border-radius:7px; font-size:12px;" />
+              <select id="filtroHistTipoFaturamento" class="cr-select" style="width:auto;min-width:190px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;">
+                <option value="">Todos os Tipos de Faturamento</option>
+                @foreach (\App\Models\InvoicingType::orderBy('sort_order')->orderBy('name')->get() as $invType)
+                  <option value="{{ $invType->id }}">{{ $invType->name }}</option>
+                @endforeach
+              </select>
         </div>
         <div style="overflow-x:auto;">
           <table class="list-table">
@@ -567,9 +584,32 @@
               <label class="cr-label" for="relVeiculo">Veículo</label>
               <select id="relVeiculo" class="cr-select"><option value="">Todos os veículos</option></select>
             </div>
-            <div>
-              <label class="cr-label" for="relExecutivo">Executivo</label>
-              <input id="relExecutivo" type="text" class="cr-input" disabled />
+                        <div>
+              <label class="cr-label" for="relExecutivo">Executivo / Equipe</label>
+              @php
+                $__authUser = auth()->user();
+                $__teamUsers = collect();
+                if ($__authUser) {
+                    if ($__authUser->role === 'admin') {
+                        $__teamUsers = \App\Models\User::where('is_active', true)->orderBy('name')->get(['id', 'name']);
+                    } elseif (\Illuminate\Support\Facades\Schema::hasColumn('users', 'manager_id')) {
+                        $__subs = \App\Models\User::where('manager_id', $__authUser->id)->where('is_active', true)->orderBy('name')->get(['id', 'name']);
+                        if ($__subs->isNotEmpty()) {
+                            $__teamUsers = collect([$__authUser])->merge($__subs);
+                        }
+                    }
+                }
+              @endphp
+              @if ($__teamUsers->count() > 1)
+                <select id="relExecutivo" class="cr-select">
+                  <option value="">{{ $__authUser->role === 'admin' ? 'Todos os Executivos (Empresa)' : 'Toda a Minha Equipe (Consolidado)' }}</option>
+                  @foreach ($__teamUsers as $__tu)
+                    <option value="{{ $__tu->id }}">{{ $__tu->id === $__authUser->id ? $__tu->name . ' (Minha Carteira)' : $__tu->name }}</option>
+                  @endforeach
+                </select>
+              @else
+                <input id="relExecutivo" type="text" class="cr-input" value="{{ $__authUser?->name }}" disabled />
+              @endif
             </div>
             <div>
               <label class="cr-label" for="relModalidade">Modalidade</label>
@@ -577,6 +617,16 @@
                 <option value="all">Direto + Agência</option>
                 <option value="direct">Somente Direto</option>
                 <option value="agency">Somente Agência</option>
+              </select>
+            </div>
+            <div>
+              <label class="cr-label" for="relTipoFaturamento">Tipo de Faturamento</label>
+              <select id="relTipoFaturamento" class="cr-select">
+                <option value="all">Todos os Tipos</option>
+                <option value="goal_only">Somente Faturáveis (Meta)</option>
+                @foreach (\App\Models\InvoicingType::orderBy('sort_order')->orderBy('name')->get() as $invType)
+                  <option value="{{ $invType->id }}">{{ $invType->name }}</option>
+                @endforeach
               </select>
             </div>
           </div>
@@ -613,8 +663,10 @@
           </div>
         </div>
 
+        <div id="relManagerTeamsBox" style="display:none;"></div>
+
         <div class="cr-card">
-          <div class="cr-sec-title">Meu Desempenho (Base por Veículo)</div>
+          <div class="cr-sec-title">Desempenho por Executivo (Base por Veículo)</div>
           <div class="cr-table-wrap">
             <table class="cr-table">
               <thead>
@@ -677,13 +729,14 @@
                   <th>Nº PI</th>
                   <th>Origem</th>
                   <th>Status</th>
+                  <th>Executivo</th>
                   <th>Veículo</th>
                   <th>Cliente</th>
                   <th class="num">Bruto</th>
                   <th class="num">Líquido</th>
                 </tr>
               </thead>
-              <tbody id="relTbodyOrders"><tr><td colspan="7" class="cr-empty">Nenhuma PI encontrada com os filtros atuais.</td></tr></tbody>
+              <tbody id="relTbodyOrders"><tr><td colspan="8" class="cr-empty">Nenhuma PI encontrada com os filtros atuais.</td></tr></tbody>
             </table>
           </div>
         </div>
@@ -708,7 +761,8 @@
   <script>
     window.PI_PORTAL_CONFIG = @json($portalPayload);
   </script>
-  <script src="{{ asset('js/pi-portal.js') }}?v=1796923460"></script>
+  <script>window.PORTAL_DEFAULT_INVOICING_TYPE_ID = {{ \App\Models\InvoicingType::defaultId() ?: 'null' }};</script>
+<script src="{{ asset('js/pi-portal.js?v=1797003410') }}?v=1796923460"></script>
 <!-- PORTAL-MENU-V2-SCRIPT-START -->
 <script>
 (function () {

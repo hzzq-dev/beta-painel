@@ -18,6 +18,13 @@ use UnitEnum;
 
 class InsertionOrderResource extends Resource
 {
+
+    public static function canAccess(): bool
+    {
+        $user = auth()->user();
+
+        return $user && (method_exists($user, 'canAccessCommercial') && $user->canAccessCommercial());
+    }
     protected static ?string $model = InsertionOrder::class;
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-document-text';

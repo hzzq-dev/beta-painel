@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use App\Services\CommercialReportService;
+use Illuminate\Support\Facades\Schema;
 use App\Services\SimpleXlsxExporter;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
@@ -97,6 +99,7 @@ class PortalReportController extends Controller
             ['v' => 'Veículo', 's' => 1],
             ['v' => 'Cliente', 's' => 1],
             ['v' => 'Modalidade', 's' => 1],
+            ['v' => 'Tipo Faturamento', 's' => 1],
             ['v' => 'Bruto (R$)', 's' => 1],
             ['v' => 'Líquido (R$)', 's' => 1],
             ['v' => 'Base Meta (R$)', 's' => 1],
@@ -110,6 +113,7 @@ class PortalReportController extends Controller
                 $oRow['vehicle_name'],
                 $oRow['client_name'],
                 $oRow['billing_type'],
+                $oRow['invoicing_type'] ?? 'Normal',
                 ['v' => (float) $oRow['gross_total'], 's' => 2],
                 ['v' => (float) $oRow['net_total'], 's' => 2],
                 ['v' => (float) $oRow['goal_basis_value'], 's' => 2],
@@ -120,7 +124,7 @@ class PortalReportController extends Controller
             ['title' => 'Meu Desempenho', 'widths' => [28, 18, 24, 14, 24, 24, 14, 18], 'rows' => $execRows],
             ['title' => 'Grupos', 'widths' => [24, 22, 22, 22, 22], 'rows' => $groupRows],
             ['title' => 'Veiculos', 'widths' => [28, 18, 14, 22, 22, 22], 'rows' => $vehicleRows],
-            ['title' => 'Minhas PIs', 'widths' => [18, 18, 22, 16, 24, 34, 14, 18, 18, 18], 'rows' => $piRows],
+            ['title' => 'Minhas PIs', 'widths' => [18, 18, 22, 16, 24, 34, 14, 18, 18, 18, 18], 'rows' => $piRows],
         ];
 
         $binary = SimpleXlsxExporter::toString($sheets);
@@ -160,7 +164,7 @@ class PortalReportController extends Controller
 
         fputcsv($handle, [], ';');
         fputcsv($handle, ['MINHAS PIS CONSIDERADAS'], ';');
-        fputcsv($handle, ['No PI', 'Origem', 'Status', 'Grupo', 'Veiculo', 'Cliente', 'Modalidade', 'Bruto (R$)', 'Liquido (R$)', 'Base Meta (R$)'], ';');
+        fputcsv($handle, ['No PI', 'Origem', 'Status', 'Grupo', 'Veiculo', 'Cliente', 'Modalidade', 'Tipo Faturamento', 'Bruto (R$)', 'Liquido (R$)', 'Base Meta (R$)'], ';');
         foreach ($data['orders'] as $o) {
             fputcsv($handle, [
                 $o['pi_number'],
@@ -170,6 +174,7 @@ class PortalReportController extends Controller
                 $o['vehicle_name'],
                 $o['client_name'],
                 $o['billing_type'],
+                $o['invoicing_type'] ?? 'Normal',
                 number_format($o['gross_total'], 2, ',', '.'),
                 number_format($o['net_total'], 2, ',', '.'),
                 number_format($o['goal_basis_value'], 2, ',', '.'),
@@ -224,13 +229,30 @@ class PortalReportController extends Controller
         return str_replace(['/', chr(92)], '-', $raw);
     }
 
+        private function allowedTeamIds(User $user): array
+    {
+        if ($user->role === 'admin') {
+            return User::where('is_active', true)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        }
+
+        $ids = [(int) $user->id];
+        if (Schema::hasColumn('users', 'manager_id')) {
+            $subIds = User::where('manager_id', $user->id)
+                ->where('is_active', true)
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+            $ids = array_values(array_unique(array_merge($ids, $subIds)));
+        }
+
+        return $ids;
+    }
+
     private function extractFilters(Request $request): array
     {
+        $user = $request->user();
         $month = (int) $request->query('month', now()->month);
-        if ($month < 1) {
-            $month = (int) now()->month;
-        }
-        if ($month > 12) {
+        if ($month < 1 || $month > 12) {
             $month = (int) now()->month;
         }
 
@@ -244,16 +266,39 @@ class PortalReportController extends Controller
             $billingType = 'all';
         }
 
+        $invoicingRaw = trim((string) $request->query('invoicing_type', 'all'));
+        $invoicingType = ($invoicingRaw === 'goal_only' || (is_numeric($invoicingRaw) && (int) $invoicingRaw > 0))
+            ? $invoicingRaw
+            : 'all';
+
         $vehicleRaw = $request->query('vehicle_id');
         $vehicleId = is_numeric($vehicleRaw) ? (int) $vehicleRaw : null;
+
+        $allowedIds = $this->allowedTeamIds($user);
+        $hasTeam = count($allowedIds) > 1;
+        $execRaw = trim((string) $request->query('executive_id', ''));
+
+        $executiveId = null;
+        $executiveIds = null;
+
+        if (! $hasTeam) {
+            $executiveId = (int) $user->id;
+        } elseif ($execRaw !== '' && is_numeric($execRaw) && in_array((int) $execRaw, $allowedIds, true)) {
+            $executiveId = (int) $execRaw;
+        } elseif ($user->role !== 'admin') {
+            $executiveIds = $allowedIds;
+        }
 
         return [
             'month' => $month,
             'year' => $year,
             'billing_type' => $billingType,
+            'invoicing_type' => $invoicingType,
             'group_name' => trim((string) $request->query('group_name', '')),
             'vehicle_id' => $vehicleId,
-            'executive_id' => (int) $request->user()->id,
+            'executive_id' => $executiveId,
+            'executive_ids' => $executiveIds,
+            'manager_scope_id' => (int) $user->id,
         ];
     }
 }
