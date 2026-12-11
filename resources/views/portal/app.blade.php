@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="csrf-token" content="{{ csrf_token() }}" />
   <title>Gerador de PI — Rede Pampa</title>
-  <link rel="stylesheet" href="{{ asset('css/pi-portal.css') }}?v=1796923460" />
+  <link rel="stylesheet" href="{{ asset('css/pi-portal.css?v=1797016191') }}?v=1796923460" />
 </head>
 <body>
 @php
@@ -762,7 +762,7 @@
     window.PI_PORTAL_CONFIG = @json($portalPayload);
   </script>
   <script>window.PORTAL_DEFAULT_INVOICING_TYPE_ID = {{ \App\Models\InvoicingType::defaultId() ?: 'null' }};</script>
-<script src="{{ asset('js/pi-portal.js?v=1797003410') }}?v=1796923460"></script>
+<script src="{{ asset('js/pi-portal.js?v=1797016191') }}?v=1796923460"></script>
 <!-- PORTAL-MENU-V2-SCRIPT-START -->
 <script>
 (function () {

@@ -698,45 +698,52 @@
       thDows += `<th class="pi-day-col ${cls}" style="color:#475569;">${valid ? DOW[dow] : ''}</th>`;
     }
 
-    let rowsHtml = '';
+    const lineRows = [];
+    const lineMeta = [];
     pi.linhas.forEach((l, idx) => {
       const tipo = l.tipoCobranca || 'insercao';
       const sub = calcLineSubtotal(l);
       const unit = Number(l.custoUnitario) || 0;
+      lineMeta.push({
+        peca: String(l.peca || ''),
+        aprov: String(l.aproveitamento || ''),
+        mat: String(l.material || ''),
+        col: String(l.colocacao || '')
+      });
 
       if (tipo === 'cpm') {
         const imp = Math.max(0, Number(l.impressoes) || 0);
         const dIni = fmtDateBR(l.dataInicio || pi.inicio);
         const dFim = fmtDateBR(l.dataFim || pi.termino);
         const pStr = dIni && dFim ? `${dIni} a ${dFim}` : (dIni || dFim || 'A definir');
-        rowsHtml += `
+        lineRows.push(`
           <tr>
             <td class="fb">${esc(l.peca)}</td>
             <td class="tc">${esc(l.aproveitamento)}</td>
             <td class="tc">${esc(l.material)}</td>
             <td class="tc">${esc(l.colocacao)}</td>
             <td colspan="31" class="pi-period-bar">PERÍODO: ${esc(pStr)} &nbsp;&bull;&nbsp; CPM (${fmtInt(imp)} impressões)</td>
-            <td class="tc fb">${fmtInt(imp)}<div style="font-size:7px; font-weight:400; color:#475569;">imp.</div></td>
-            <td class="tr nw">${fmtBRL(unit)}<div style="font-size:7px; color:#475569;">CPM</div></td>
+            <td class="tc fb">${fmtInt(imp)}<div style="font-size:6.5px; font-weight:400; color:#475569;">imp.</div></td>
+            <td class="tr nw">${fmtBRL(unit)}<div style="font-size:6.5px; color:#475569;">CPM</div></td>
             <td class="tr fb nw">${fmtBRL(sub)}</td>
           </tr>
-        `;
+        `);
       } else if (tipo === 'pacote') {
         const dIni = fmtDateBR(l.dataInicio || pi.inicio);
         const dFim = fmtDateBR(l.dataFim || pi.termino);
         const pStr = dIni && dFim ? `${dIni} a ${dFim}` : (dIni || dFim || 'A definir');
-        rowsHtml += `
+        lineRows.push(`
           <tr>
             <td class="fb">${esc(l.peca)}</td>
             <td class="tc">${esc(l.aproveitamento)}</td>
             <td class="tc">${esc(l.material)}</td>
             <td class="tc">${esc(l.colocacao)}</td>
             <td colspan="31" class="pi-period-bar">PERÍODO: ${esc(pStr)} &nbsp;&bull;&nbsp; VALOR FECHADO / PACOTE</td>
-            <td class="tc fb">1<div style="font-size:7px; font-weight:400; color:#475569;">pct.</div></td>
-            <td class="tr nw">${fmtBRL(unit)}<div style="font-size:7px; color:#475569;">fechado</div></td>
+            <td class="tc fb">1<div style="font-size:6.5px; font-weight:400; color:#475569;">pct.</div></td>
+            <td class="tr nw">${fmtBRL(unit)}<div style="font-size:6.5px; color:#475569;">fechado</div></td>
             <td class="tr fb nw">${fmtBRL(sub)}</td>
           </tr>
-        `;
+        `);
       } else {
         const qtd = (l.dias || []).length;
         let dCells = '';
@@ -748,7 +755,7 @@
           const cls = !valid ? 'pi-inv' : `pi-day-click ${wknd ? 'pi-wknd' : ''}`;
           dCells += `<td class="pi-day-col fb ${cls}" ${valid ? `data-pday="${idx}:${d}"` : ''}>${marked ? 'X' : ''}</td>`;
         }
-        rowsHtml += `
+        lineRows.push(`
           <tr>
             <td class="fb">${esc(l.peca)}</td>
             <td class="tc">${esc(l.aproveitamento)}</td>
@@ -759,7 +766,7 @@
             <td class="tr nw">${fmtBRL(unit)}</td>
             <td class="tr fb nw">${fmtBRL(sub)}</td>
           </tr>
-        `;
+        `);
       }
     });
 
@@ -771,18 +778,23 @@
         const dow = valid ? dayOfWeek(pi.ano, pi.mes, d) : -1;
         eCells += `<td class="pi-day-col ${!valid ? 'pi-inv' : (dow === 0 || dow === 6) ? 'pi-wknd' : ''}">&nbsp;</td>`;
       }
-      rowsHtml += `<tr><td>&nbsp;</td><td></td><td></td><td></td>${eCells}<td></td><td></td><td></td></tr>`;
+      lineRows.push(`<tr><td>&nbsp;</td><td></td><td></td><td></td>${eCells}<td></td><td></td><td></td></tr>`);
+      lineMeta.push({ peca: '', aprov: '', mat: '', col: '' });
     }
 
     const logoData = pi.veiculo.logoData || '';
     const logoModo = pi.veiculo.logoModo || 'imagem';
     let logoHtml = '';
+    let logoSmallHtml = '';
     if (logoData && logoModo === 'imagem') {
       logoHtml = `<div class="pi-logo-img-wrap"><img src="${logoData}" alt="${esc(pi.veiculo.nome)}" class="pi-logo-img" /></div>`;
+      logoSmallHtml = `<div class="pi-logo-img-wrap" style="min-width:56px; max-width:84px;"><img src="${logoData}" alt="${esc(pi.veiculo.nome)}" class="pi-logo-img" style="max-height:28px; max-width:80px;" /></div>`;
     } else if (logoData && logoModo === 'imagem_texto') {
-      logoHtml = `<div class="pi-logo-img-wrap"><img src="${logoData}" alt="${esc(pi.veiculo.nome)}" class="pi-logo-img" style="max-height:34px;" /><div class="pi-logo-caption">${esc(pi.veiculo.sigla)}</div></div>`;
+      logoHtml = `<div class="pi-logo-img-wrap"><img src="${logoData}" alt="${esc(pi.veiculo.nome)}" class="pi-logo-img" style="max-height:30px;" /><div class="pi-logo-caption">${esc(pi.veiculo.sigla)}</div></div>`;
+      logoSmallHtml = `<div class="pi-logo-img-wrap" style="min-width:56px; max-width:84px;"><img src="${logoData}" alt="${esc(pi.veiculo.nome)}" class="pi-logo-img" style="max-height:24px; max-width:78px;" /></div>`;
     } else {
       logoHtml = `<div class="pi-logo-box"><div class="pi-logo-main">${esc(pi.veiculo.sigla || 'REDE PAMPA')}</div><div class="pi-logo-sub">REDE PAMPA</div></div>`;
+      logoSmallHtml = `<div class="pi-logo-box" style="padding:4px 7px; min-width:58px;"><div class="pi-logo-main" style="font-size:11px;">${esc(pi.veiculo.sigla || 'REDE PAMPA')}</div></div>`;
     }
 
     const veiLoc = formatLoc(pi.veiculo, true);
@@ -792,7 +804,7 @@
     const cliLines = isPF
       ? [
           ['Nome Completo:', `<span class="fb">${esc(pi.cliente.nome)}</span>`, false],
-          ['CPF / Nasc.:', `<span class="fb">${esc(pi.cliente.cpf)}</span> <span style="margin-left:8px; font-weight:700; color:#475569;">NASC.:</span> <span class="fb">${fmtDateBR(pi.cliente.dataNascimento) || '-'}</span>`, false],
+          ['CPF / Nasc.:', `<span class="fb">${esc(pi.cliente.cpf)}</span> <span style="margin-left:6px; font-weight:700; color:#475569;">NASC.:</span> <span class="fb">${fmtDateBR(pi.cliente.dataNascimento) || '-'}</span>`, false],
           ['Endereço:', esc(pi.cliente.endereco), false],
           ['CEP / Munic / UF:', esc(cliLoc), false],
           ['Produto:', `<span class="fb">${esc(pi.produto)}</span>`, false],
@@ -803,32 +815,32 @@
           ['Razão Social:', esc(pi.cliente.razao), false],
           ['Endereço:', esc(pi.cliente.endereco), false],
           ['CEP / Munic / UF:', esc(cliLoc), false],
-          ['CNPJ / Produto:', `<span class="fb">${esc(pi.cliente.cnpj)}</span> <span style="margin-left:8px; font-weight:700; color:#475569;">PRODUTO:</span> <span class="fb">${esc(pi.produto)}</span>`, false],
+          ['CNPJ / Produto:', `<span class="fb">${esc(pi.cliente.cnpj)}</span> <span style="margin-left:6px; font-weight:700; color:#475569;">PRODUTO:</span> <span class="fb">${esc(pi.produto)}</span>`, false],
           ['Local Cobrança:', esc(pi.cliente.emailCob), true]
         ];
 
     const headLeftHtml = `
       <div class="pi-head-flex">
         ${logoHtml}
-        <div style="font-size:8.6px; line-height:1.3;">
-          <div style="font-weight:800; font-size:10.5px; text-transform:uppercase;">${esc(pi.veiculo.empresa)}</div>
+        <div style="font-size:7.9px; line-height:1.22;">
+          <div style="font-weight:800; font-size:9.5px; text-transform:uppercase;">${esc(pi.veiculo.empresa)}</div>
           <div>${esc(pi.veiculo.endereco)}</div>
           <div>${esc(veiLoc)}${veiLoc && pi.veiculo.fone ? ' &nbsp;•&nbsp; ' : ''}${pi.veiculo.fone ? 'Fone: ' + esc(pi.veiculo.fone) : ''}</div>
-          <div style="font-weight:700; margin-top:2px; text-transform:uppercase;">VEÍCULO: ${esc(pi.veiculo.nome)}</div>
+          <div style="font-weight:700; margin-top:1px; text-transform:uppercase;">VEÍCULO: ${esc(pi.veiculo.nome)}</div>
         </div>
       </div>
     `;
 
     const headCenterHtml = `
-      <div style="font-size:8.8px; font-weight:700; letter-spacing:1px; color:#475569;">${isAg ? 'AGÊNCIA' : 'DIRETO'}</div>
-      <div style="font-size:15px; font-weight:900; letter-spacing:0.4px;">PEDIDO DE INSERÇÃO</div>
-      <div style="font-size:9.2px; margin-top:2px;">Campanha: <strong>${esc(pi.campanha)}</strong></div>
+      <div style="font-size:8px; font-weight:700; letter-spacing:0.9px; color:#475569;">${isAg ? 'AGÊNCIA' : 'DIRETO'}</div>
+      <div style="font-size:13.5px; font-weight:900; letter-spacing:0.3px;">PEDIDO DE INSERÇÃO</div>
+      <div style="font-size:8.5px; margin-top:1px;">Campanha: <strong>${esc(pi.campanha)}</strong></div>
     `;
 
     const headRightHtml = `
-      <div style="font-size:8.8px; font-weight:700; color:#475569;">Nº DO PI</div>
-      <div style="font-size:16px; font-weight:900;">${esc(pi.numero)}</div>
-      <div style="font-size:8.3px; color:#475569; margin-top:2px;">Período: <strong>${periodo}</strong></div>
+      <div style="font-size:8px; font-weight:700; color:#475569;">Nº DO PI</div>
+      <div style="font-size:14.5px; font-weight:900;">${esc(pi.numero)}</div>
+      <div style="font-size:7.8px; color:#475569; margin-top:1px;">Período: <strong>${periodo}</strong> &bull; <strong>__PAGE_LABEL__</strong></div>
     `;
 
     let topTableHtml = '';
@@ -900,38 +912,75 @@
       `;
     }
 
-    sheet.innerHTML = `
-      ${topTableHtml}
-      <table class="pi-table">
-        <thead>
-          <tr style="background:#e2e8f0;">
-            <th rowspan="2" style="width:9.5%; text-align:left;">PEÇA</th>
-            <th rowspan="2" style="width:10.5%; font-size:7.3px; line-height:1.15;">APROVEITAMENTO<br/>COMERCIAL</th>
-            <th rowspan="2" style="width:6%;">MATERIAL</th>
-            <th rowspan="2" style="width:8.5%;">COLOCAÇÃO</th>
-            <th colspan="31" style="background:#0f172a; color:#fff; font-size:9.3px; letter-spacing:0.8px; padding:4px;">${mesNome} / ${pi.ano}</th>
-            <th rowspan="2" style="width:6%; font-size:7.5px;">QTD /<br/>IMP.</th>
-            <th rowspan="2" style="width:8%; text-align:right; font-size:7.5px;">UNIT. /<br/>CPM</th>
-            <th rowspan="2" style="width:8.5%; text-align:right; font-size:7.5px;">CUSTO<br/>TOTAL</th>
+    const contHeaderHtml = `
+      <table class="pi-top-table pi-cont-table">
+        <tbody>
+          <tr>
+            <td style="width:38%;" class="pi-top-head-left">
+              <div class="pi-head-flex" style="gap:8px;">
+                ${logoSmallHtml}
+                <div style="font-size:7.8px; line-height:1.2;">
+                  <div style="font-weight:800; text-transform:uppercase;">${esc(pi.veiculo.nome)}</div>
+                  <div>Cliente: <strong>${esc(pi.cliente.nome)}</strong></div>
+                  ${isAg && pi.agencia.razao ? `<div>Agência: <strong>${esc(pi.agencia.razao)}</strong></div>` : ''}
+                </div>
+              </div>
+            </td>
+            <td style="width:38%;" class="pi-top-head-center">
+              <div style="font-size:11px; font-weight:900; letter-spacing:0.3px;">PEDIDO DE INSERÇÃO &mdash; CONTINUAÇÃO</div>
+              <div style="font-size:7.8px; margin-top:1px;">Campanha: <strong>${esc(pi.campanha)}</strong> &bull; Período: <strong>${periodo}</strong></div>
+            </td>
+            <td style="width:24%;" class="pi-top-head-right">
+              <div style="font-size:7.5px; font-weight:700; color:#475569;">Nº DO PI</div>
+              <div style="font-size:12.5px; font-weight:900;">${esc(pi.numero)}</div>
+              <div style="font-size:7.6px; font-weight:700; color:#334155;">__PAGE_LABEL__</div>
+            </td>
           </tr>
-          <tr style="background:#f8fafc;">${thNums}</tr>
-          <tr style="background:#f8fafc;">
-            <th colspan="4" style="text-align:right; font-size:7.8px; color:#64748b; padding-right:5px;">Dia da Semana &rarr;</th>
-            ${thDows}
-            <th colspan="3"></th>
-          </tr>
-        </thead>
-        <tbody>${rowsHtml}</tbody>
-        <tfoot>
-          <tr style="background:#e2e8f0; font-weight:800;">
-            <td colspan="35" style="text-align:right; padding-right:8px; font-size:8.8px;">TOTAL CONTRATADO &rarr;</td>
-            <td class="tc" style="font-size:8.5px; background:#dbeafe;">${esc(tot.volumeTexto)}</td>
-            <td style="text-align:right; font-size:8.2px; color:#475569; padding-right:5px;">SUBTOTAL:</td>
-            <td class="tr nw" style="font-size:9.8px; background:#dbeafe;">${fmtBRL(tot.bruto)}</td>
-          </tr>
-        </tfoot>
+        </tbody>
       </table>
+    `;
 
+    const theadHtml = `
+      <thead>
+        <tr style="background:#e2e8f0;">
+          <th rowspan="2" style="width:13.5%; text-align:left;">PEÇA</th>
+          <th rowspan="2" style="width:12.5%; font-size:6.8px; line-height:1.1;">APROVEITAMENTO<br/>COMERCIAL</th>
+          <th rowspan="2" style="width:5%; font-size:6.8px;">MATERIAL</th>
+          <th rowspan="2" style="width:6.5%; font-size:6.8px;">COLOCAÇÃO</th>
+          <th colspan="31" style="background:#0f172a; color:#fff; font-size:8.6px; letter-spacing:0.6px; padding:2.5px;">${mesNome} / ${pi.ano}</th>
+          <th rowspan="2" style="width:5.2%; font-size:6.8px;">QTD /<br/>IMP.</th>
+          <th rowspan="2" style="width:7.5%; text-align:right; font-size:6.8px;">UNIT. /<br/>CPM</th>
+          <th rowspan="2" style="width:7.64%; text-align:right; font-size:6.8px;">CUSTO<br/>TOTAL</th>
+        </tr>
+        <tr style="background:#f8fafc;">${thNums}</tr>
+        <tr style="background:#f8fafc;">
+          <th colspan="4" style="text-align:right; font-size:7px; color:#64748b; padding-right:4px;">Dia da Semana &rarr;</th>
+          ${thDows}
+          <th colspan="3"></th>
+        </tr>
+      </thead>
+    `;
+
+    const tfootFinalHtml = `
+      <tfoot>
+        <tr style="background:#e2e8f0; font-weight:800;">
+          <td colspan="35" style="text-align:right; padding-right:8px; font-size:8.2px;">TOTAL CONTRATADO &rarr;</td>
+          <td class="tc" style="font-size:7.8px; background:#dbeafe;">${esc(tot.volumeTexto)}</td>
+          <td style="text-align:right; font-size:7.6px; color:#475569; padding-right:4px;">SUBTOTAL:</td>
+          <td class="tr nw" style="font-size:9px; background:#dbeafe;">${fmtBRL(tot.bruto)}</td>
+        </tr>
+      </tfoot>
+    `;
+
+    const tfootContHtml = `
+      <tfoot>
+        <tr style="background:#f8fafc;">
+          <td colspan="38" style="text-align:right; font-size:7.6px; color:#475569; font-style:italic; padding:3px 6px;">Continua na próxima página...</td>
+        </tr>
+      </tfoot>
+    `;
+
+    const footerBlockHtml = `
       <div class="pi-footer-grid">
         <div class="pi-footer-left">
           <table class="pi-table" style="margin:0; height:100%;">
@@ -944,7 +993,7 @@
               </tr>
               <tr>
                 <td class="pi-label" style="vertical-align:top;">Observações:</td>
-                <td colspan="3" style="height:40px; vertical-align:top;">${esc(pi.observacoes || '—')}</td>
+                <td colspan="3" style="height:30px; vertical-align:top;">${esc(pi.observacoes || '—')}</td>
               </tr>
             </tbody>
           </table>
@@ -955,7 +1004,7 @@
               <tr><td class="pi-label" style="width:58%;">Volume Contratado</td><td class="tr fb">${esc(tot.volumeTexto)}</td></tr>
               <tr><td class="pi-label">Total Bruto</td><td class="tr fb">${fmtBRL(tot.bruto)}</td></tr>
               <tr><td class="pi-label">Desconto Padrão (${tot.descPct}%)</td><td class="tr">${tot.descVal > 0 ? '- ' + fmtBRL(tot.descVal) : 'R$ 0,00'}</td></tr>
-              <tr style="background:#0f172a; color:#fff;"><td style="font-weight:800; font-size:9.8px;">TOTAL LÍQUIDO</td><td class="tr" style="font-weight:800; font-size:9.8px;">${fmtBRL(tot.liquido)}</td></tr>
+              <tr style="background:#0f172a; color:#fff;"><td style="font-weight:800; font-size:8.8px;">TOTAL LÍQUIDO</td><td class="tr" style="font-weight:800; font-size:8.8px;">${fmtBRL(tot.liquido)}</td></tr>
             </tbody>
           </table>
         </div>
@@ -967,6 +1016,124 @@
         <div><div class="pi-sig-line">Cliente / Aprovação</div><div class="pi-sig-name">${esc(pi.contatoCliente)}</div></div>
       </div>
     `;
+
+    // Medição real no DOM (unscaled via offsetHeight) para paginar com precisão em folhas A4 paisagem
+    sheet.innerHTML = `
+      <div class="pi-page pi-measure-page">
+        <div class="pi-m-head">${topTableHtml}</div>
+        <div class="pi-m-cont">${contHeaderHtml}</div>
+        <table class="pi-table pi-m-table">${theadHtml}<tbody>${lineRows.join('')}</tbody>${tfootFinalHtml}</table>
+        <div class="pi-m-foot">${footerBlockHtml}</div>
+      </div>
+    `;
+
+    const PAGE_MAX_H = 665;
+    const pageFootH = 18;
+    const headNode = sheet.querySelector('.pi-m-head');
+    const contNode = sheet.querySelector('.pi-m-cont');
+    const theadNode = sheet.querySelector('.pi-m-table thead');
+    const tfootNode = sheet.querySelector('.pi-m-table tfoot');
+    const footNode = sheet.querySelector('.pi-m-foot');
+    const trNodes = Array.from(sheet.querySelectorAll('.pi-m-table tbody tr'));
+
+    const domVisible = (headNode && headNode.offsetHeight > 0);
+    const headH = domVisible ? headNode.offsetHeight : (isAg ? 156 : 144);
+    const contH = domVisible && contNode ? contNode.offsetHeight : 54;
+    const theadH = domVisible && theadNode ? theadNode.offsetHeight : 44;
+    const tfootH = domVisible && tfootNode ? tfootNode.offsetHeight : 22;
+    const footH = domVisible && footNode ? footNode.offsetHeight : 122;
+
+    const rowHs = lineRows.map((_, i) => {
+      if (domVisible && trNodes[i] && trNodes[i].offsetHeight > 0) {
+        return trNodes[i].offsetHeight;
+      }
+      const m = lineMeta[i] || { peca: '', aprov: '', mat: '', col: '' };
+      const linesEst = Math.max(
+        1,
+        Math.ceil(m.peca.length / 26),
+        Math.ceil(m.aprov.length / 24),
+        Math.ceil(m.mat.length / 10),
+        Math.ceil(m.col.length / 13)
+      );
+      return linesEst * 10.5 + 8;
+    });
+
+    const pages = [];
+    let curRows = [];
+    let curH = 0;
+
+    const getRowBudget = (pageIdx) => {
+      const hTop = pageIdx === 0 ? headH : contH;
+      return Math.max(120, PAGE_MAX_H - hTop - theadH - pageFootH - 22);
+    };
+
+    for (let i = 0; i < lineRows.length; i++) {
+      const rH = rowHs[i];
+      const budget = getRowBudget(pages.length);
+      if (curRows.length > 0 && (curH + rH > budget)) {
+        pages.push({ rows: curRows, usedH: curH });
+        curRows = [i];
+        curH = rH;
+      } else {
+        curRows.push(i);
+        curH += rH;
+      }
+    }
+    if (curRows.length > 0 || pages.length === 0) {
+      pages.push({ rows: curRows, usedH: curH });
+    }
+
+    const lastIdx = pages.length - 1;
+    const lastTopH = lastIdx === 0 ? headH : contH;
+    const lastNeeded = lastTopH + theadH + pages[lastIdx].usedH + tfootH + footH + pageFootH;
+
+    if (lastNeeded > PAGE_MAX_H) {
+      if (pages[lastIdx].rows.length > 1) {
+        const moved = [];
+        let movedH = 0;
+        const maxRowsLast = Math.max(90, PAGE_MAX_H - contH - theadH - tfootH - footH - pageFootH);
+        while (pages[lastIdx].rows.length > 1) {
+          const idx = pages[lastIdx].rows.pop();
+          pages[lastIdx].usedH -= rowHs[idx];
+          moved.unshift(idx);
+          movedH += rowHs[idx];
+          const prevOk = (lastTopH + theadH + pages[lastIdx].usedH + 22 + pageFootH) <= PAGE_MAX_H;
+          if (prevOk && movedH <= maxRowsLast) break;
+        }
+        pages.push({ rows: moved, usedH: movedH });
+      } else {
+        pages.push({ rows: [], usedH: 0 });
+      }
+    }
+
+    const totalPages = pages.length;
+    const nowLabel = new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+    const pagesHtml = pages.map((pg, idx) => {
+      const pageNum = idx + 1;
+      const isLast = pageNum === totalPages;
+      const pageLabel = `Página ${pageNum} de ${totalPages}`;
+      const headerHtml = (idx === 0 ? topTableHtml : contHeaderHtml).replaceAll('__PAGE_LABEL__', pageLabel);
+      const bodyRowsHtml = pg.rows.map((rIdx) => lineRows[rIdx]).join('');
+
+      const tableSection = (pg.rows.length > 0 || isLast)
+        ? `<table class="pi-table">${theadHtml}<tbody>${bodyRowsHtml}</tbody>${isLast ? tfootFinalHtml : tfootContHtml}</table>`
+        : '';
+
+      return `
+        <div class="pi-page" data-page="${pageNum}">
+          ${headerHtml}
+          ${tableSection}
+          ${isLast ? footerBlockHtml : ''}
+          <div class="pi-page-foot">
+            <span>PI ${esc(pi.numero)} &bull; ${esc(pi.veiculo.nome)}</span>
+            <span>${pageLabel}${isLast ? ' &bull; Emitido em ' + nowLabel : ''}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    sheet.innerHTML = pagesHtml;
   }
 
   function applyZoom(z) {

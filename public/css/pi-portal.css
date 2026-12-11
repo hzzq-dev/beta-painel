@@ -364,45 +364,71 @@ body {
 .pi-sheet {
   width: 281mm;
   min-width: 281mm;
-  background: #ffffff;
-  color: #111827;
-  padding: 6mm;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
-  font-size: 9.2px;
-  line-height: 1.25;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
 }
 
-.pi-logo-box { background: #0f172a; color: #fff; padding: 7px 10px; text-align: center; min-width: 78px; }
-.pi-logo-main { font-size: 15px; font-weight: 900; line-height: 1.05; }
-.pi-logo-sub { font-size: 6.8px; font-weight: 700; letter-spacing: 0.9px; margin-top: 2px; color: #cbd5e1; }
-.pi-logo-img-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 78px; max-width: 120px; }
-.pi-logo-img { max-height: 44px; max-width: 115px; width: auto; height: auto; object-fit: contain; display: block; }
-.pi-logo-caption { font-size: 7px; font-weight: 800; color: #0f172a; margin-top: 2px; text-transform: uppercase; text-align: center; }
+.pi-page {
+  width: 281mm;
+  min-width: 281mm;
+  min-height: 194mm;
+  background: #ffffff;
+  color: #111827;
+  padding: 5mm 5.5mm;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+  font-size: 8.2px;
+  line-height: 1.18;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
 
-.pi-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 6px; }
-.pi-table th, .pi-table td { border: 1px solid #334155; padding: 3px 4px; vertical-align: middle; word-wrap: break-word; }
+.pi-page-foot {
+  margin-top: auto;
+  padding-top: 4px;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 7.4px;
+  color: #64748b;
+}
 
-.pi-top-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 6px; border: 1.5px solid #1e293b; }
-.pi-top-table td { border: 1px solid #334155; padding: 3px 5px; vertical-align: middle; word-wrap: break-word; }
-.pi-top-head-left { padding: 6px 9px !important; border-bottom: 1.5px solid #1e293b !important; }
-.pi-top-head-center { padding: 6px 9px !important; background: #f1f5f9; text-align: center; border-bottom: 1.5px solid #1e293b !important; }
-.pi-top-head-right { padding: 6px 9px !important; text-align: center; border-bottom: 1.5px solid #1e293b !important; }
-.pi-head-flex { display: flex; align-items: center; gap: 10px; }
-.pi-email-cell { font-size: 8px; overflow-wrap: anywhere; word-break: break-word; line-height: 1.2; }
-.pi-label { background: #f1f5f9; font-weight: 700; text-transform: uppercase; font-size: 7.8px; }
-.pi-day-col { width: 17.2px; text-align: center; padding: 2px 0 !important; font-size: 8.3px; user-select: none; }
+.pi-logo-box { background: #0f172a; color: #fff; padding: 5px 8px; text-align: center; min-width: 70px; }
+.pi-logo-main { font-size: 13.5px; font-weight: 900; line-height: 1.05; }
+.pi-logo-sub { font-size: 6.4px; font-weight: 700; letter-spacing: 0.8px; margin-top: 1px; color: #cbd5e1; }
+.pi-logo-img-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 68px; max-width: 108px; }
+.pi-logo-img { max-height: 36px; max-width: 102px; width: auto; height: auto; object-fit: contain; display: block; }
+.pi-logo-caption { font-size: 6.6px; font-weight: 800; color: #0f172a; margin-top: 1px; text-transform: uppercase; text-align: center; }
+
+.pi-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 5px; }
+.pi-table th, .pi-table td { border: 1px solid #334155; padding: 2px 3px; vertical-align: middle; word-wrap: break-word; overflow-wrap: break-word; }
+
+.pi-top-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 5px; border: 1.5px solid #1e293b; }
+.pi-top-table td { border: 1px solid #334155; padding: 2px 4px; vertical-align: middle; word-wrap: break-word; }
+.pi-top-head-left { padding: 4px 7px !important; border-bottom: 1.5px solid #1e293b !important; }
+.pi-top-head-center { padding: 4px 7px !important; background: #f1f5f9; text-align: center; border-bottom: 1.5px solid #1e293b !important; }
+.pi-top-head-right { padding: 4px 7px !important; text-align: center; border-bottom: 1.5px solid #1e293b !important; }
+.pi-head-flex { display: flex; align-items: center; gap: 8px; }
+.pi-email-cell { font-size: 7.4px; overflow-wrap: anywhere; word-break: break-word; line-height: 1.15; }
+.pi-label { background: #f1f5f9; font-weight: 700; text-transform: uppercase; font-size: 7.1px; }
+.pi-day-col { width: 14px; text-align: center; padding: 1.5px 0 !important; font-size: 7.5px; user-select: none; }
 .pi-day-click { cursor: pointer; }
 .pi-day-click:hover { background: #dbeafe !important; }
 .pi-wknd { background: #f1f5f9; }
 .pi-inv { background: #e2e8f0; color: #94a3b8; }
 
-.pi-footer-grid { display: flex; gap: 8px; margin-bottom: 8px; }
+.pi-footer-grid { display: flex; gap: 6px; margin-bottom: 6px; }
 .pi-footer-left { width: 64%; }
 .pi-footer-right { width: 36%; }
 
-.pi-signatures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; padding: 16px 12px 2px; text-align: center; }
-.pi-sig-line { border-top: 1px solid #1e293b; padding-top: 4px; font-weight: 700; font-size: 8.2px; text-transform: uppercase; }
-.pi-sig-name { font-size: 9.2px; color: #334155; margin-top: 2px; }
+.pi-signatures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; padding: 12px 10px 2px; text-align: center; }
+.pi-sig-line { border-top: 1px solid #1e293b; padding-top: 3px; font-weight: 700; font-size: 7.6px; text-transform: uppercase; }
+.pi-sig-name { font-size: 8.2px; color: #334155; margin-top: 1px; }
 
 .tc { text-align: center; }
 .tr { text-align: right; }
@@ -428,7 +454,7 @@ body {
 .toast.error { background: var(--danger); }
 .toast.info { background: var(--dark); }
 
-@page { size: A4 landscape; margin: 0; }
+@page { size: A4 landscape; margin: 6mm; }
 
 @media print {
   html, body {
@@ -452,23 +478,27 @@ body {
   .pi-sheet {
     width: 100% !important;
     min-width: 0 !important;
-    height: auto !important;
-    min-height: 0 !important;
-    padding: 8mm !important;
+    display: block !important;
+    gap: 0 !important;
     margin: 0 !important;
-    box-sizing: border-box !important;
+    padding: 0 !important;
+  }
+  .pi-sheet::after { display: none !important; }
+  .pi-page {
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
     box-shadow: none !important;
     border: none !important;
     page-break-inside: avoid;
     break-inside: avoid;
   }
-  .pi-sheet::after {
-    content: attr(data-print-ts);
-    display: block;
-    margin-top: 6mm;
-    text-align: right;
-    font-size: 8.5px;
-    color: #64748b;
+  .pi-page:not(:last-child) {
+    page-break-after: always;
+    break-after: page;
   }
   .pi-day-click:hover { background: transparent !important; }
 }
