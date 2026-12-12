@@ -251,6 +251,372 @@
     }
     .file-pill:hover { border-color: var(--accent); color: #fdba74; background: var(--accent-soft); }
     .file-pill input[type="file"] { display: none; }
+
+    /* === PPTist Entrega 1: Toolbar, Context Menu & Drag Slides === */
+    .pptist-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px 12px;
+      margin-bottom: 10px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 10px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      z-index: 20;
+    }
+    .pptist-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding-right: 8px;
+      margin-right: 2px;
+      border-right: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .pptist-group:last-child { border-right: none; padding-right: 0; margin-right: 0; }
+    .pptist-btn {
+      background: transparent;
+      color: #e2e8f0;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: all .12s ease;
+    }
+    .pptist-btn:hover { background: rgba(148, 163, 184, 0.14); border-color: rgba(148, 163, 184, 0.25); color: #fff; }
+    .pptist-btn.active { background: rgba(249, 115, 22, 0.2); border-color: #f97316; color: #fdba74; }
+    .pptist-zoom-label {
+      min-width: 44px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: #cbd5e1;
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 6px;
+    }
+    .pptist-zoom-label:hover { background: rgba(148, 163, 184, 0.14); }
+
+    .studio-ctx-menu {
+      position: fixed;
+      display: none;
+      min-width: 195px;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 10px;
+      padding: 6px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      z-index: 9999;
+    }
+    .studio-ctx-item {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: #e2e8f0;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 7px 10px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      text-align: left;
+    }
+    .studio-ctx-item:hover { background: rgba(249, 115, 22, 0.18); color: #fff; }
+    .studio-ctx-item.danger:hover { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+    .studio-ctx-item kbd { font-size: 10.5px; color: #94a3b8; font-family: inherit; }
+    .studio-ctx-sep { height: 1px; background: rgba(148, 163, 184, 0.16); margin: 4px 6px; }
+
+    .slide-thumb[draggable="true"] { cursor: grab; }
+    .slide-thumb.dragging { opacity: 0.45; }
+    .slide-thumb.drag-over { outline: 2px dashed #f97316; outline-offset: 2px; }
+
+    /* === PPTist v2: Barra rica, Formas, Alinhamento Justificado & Camadas === */
+    .pptist-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px 12px;
+      margin-bottom: 10px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      z-index: 30;
+    }
+    .pptist-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding-right: 8px;
+      margin-right: 2px;
+      border-right: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .pptist-group:last-child { border-right: none; padding-right: 0; margin-right: 0; }
+    .pptist-btn {
+      background: transparent;
+      color: #e2e8f0;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all .12s ease;
+      line-height: 1;
+    }
+    .pptist-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+    .pptist-btn:hover { background: rgba(148, 163, 184, 0.15); border-color: rgba(148, 163, 184, 0.28); color: #fff; }
+    .pptist-btn.active { background: rgba(249, 115, 22, 0.22); border-color: #f97316; color: #fdba74; }
+
+    .pptist-shape-wrap { position: relative; }
+    .pptist-shape-popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      display: none;
+      width: 210px;
+      padding: 8px;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 10px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.6);
+      z-index: 999;
+    }
+    .pptist-shape-popover.open { display: block; }
+    .pptist-shape-title { font-size: 10.5px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
+    .pptist-shape-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .pptist-shape-item {
+      background: rgba(30, 41, 59, 0.8);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 7px;
+      padding: 7px 8px;
+      color: #e2e8f0;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all .12s ease;
+    }
+    .pptist-shape-item:hover { border-color: #f97316; background: rgba(249, 115, 22, 0.16); color: #fff; }
+
+    .swatch-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .swatch-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      cursor: pointer;
+      padding: 0;
+    }
+    .swatch-dot:hover { transform: scale(1.1); border-color: #fff; }
+
+    .layers-list { display: flex; flex-direction: column; gap: 5px; max-height: 220px; overflow-y: auto; margin-top: 6px; }
+    .layer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+      font-size: 11.5px;
+      color: #e2e8f0;
+      cursor: pointer;
+    }
+    .layer-row.selected { border-color: #f97316; background: rgba(249, 115, 22, 0.16); }
+    .layer-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .layer-actions { display: inline-flex; gap: 3px; }
+    .layer-btn {
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      color: #cbd5e1;
+      border-radius: 4px;
+      padding: 2px 5px;
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+    .layer-btn:hover { color: #fff; border-color: #f97316; }
+    .layer-btn.on { color: #fdba74; border-color: #f97316; }
+
+    /* === PPTist Inspector Tabs & Compact Iconography === */
+    .insp-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: rgba(15, 23, 42, 0.85);
+      padding: 4px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      margin-bottom: 10px;
+    }
+    .insp-tab-btn {
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 6px 4px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: all .12s ease;
+    }
+    .insp-tab-btn:hover { color: #e2e8f0; background: rgba(148, 163, 184, 0.1); }
+    .insp-tab-btn.active { background: rgba(249, 115, 22, 0.22); color: #fdba74; border: 1px solid rgba(249, 115, 22, 0.45); }
+    .insp-pane { display: none; }
+    .insp-pane.active { display: block; }
+    .icon-action-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .icon-action-btn {
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      color: #e2e8f0;
+      border-radius: 7px;
+      padding: 7px 6px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .icon-action-btn:hover { border-color: #f97316; color: #fff; }
+    .icon-action-btn.danger:hover { border-color: #ef4444; background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+
+    /* === PPTist Tables: Grid Picker, Inspector & Cell Editor Modal === */
+    .pptist-table-popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      display: none;
+      width: 196px;
+      padding: 10px;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 10px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.6);
+      z-index: 999;
+    }
+    .pptist-table-popover.open { display: block; }
+    .tbl-grid-picker {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 4px;
+      margin-top: 6px;
+    }
+    .tbl-grid-cell {
+      width: 24px;
+      height: 20px;
+      border-radius: 4px;
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      cursor: pointer;
+    }
+    .tbl-grid-cell.hi {
+      background: rgba(249, 115, 22, 0.35);
+      border-color: #f97316;
+    }
+
+    .tbl-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(3px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 10000;
+      padding: 20px;
+    }
+    .tbl-modal-backdrop.open { display: flex; }
+    .tbl-modal {
+      width: min(860px, 95vw);
+      max-height: 86vh;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 14px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .tbl-modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      font-weight: 700;
+      font-size: 14px;
+      color: #f8fafc;
+    }
+    .tbl-modal-body {
+      padding: 14px 16px;
+      overflow: auto;
+      flex: 1;
+    }
+    .tbl-editor-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .tbl-editor-table td {
+      padding: 4px;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .tbl-editor-table tr:first-child td {
+      background: rgba(91, 17, 122, 0.28);
+    }
+    .tbl-editor-table textarea {
+      width: 100%;
+      min-height: 40px;
+      resize: vertical;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 6px;
+      color: #f8fafc;
+      padding: 6px 8px;
+      font-size: 12.5px;
+      font-family: inherit;
+      box-sizing: border-box;
+    }
+    .tbl-editor-table textarea:focus {
+      outline: none;
+      border-color: #f97316;
+    }
+    .tbl-modal-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px 16px;
+      border-top: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .tbl-btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
   </style>
 </head>
 <body>
@@ -282,111 +648,318 @@
     </aside>
 
     <main class="canvas-area">
+      <div class="pptist-toolbar" id="pptistToolbar">
+        <div class="pptist-group">
+          <button type="button" class="pptist-btn" id="tbUndo" title="Desfazer (Ctrl+Z)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+            <span>Desfazer</span>
+          </button>
+          <button type="button" class="pptist-btn" id="tbRedo" title="Refazer (Ctrl+Y)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+            <span>Refazer</span>
+          </button>
+        </div>
+
+        <div class="pptist-group">
+          <button type="button" class="pptist-btn" id="tbAddText" title="Inserir caixa de texto">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+            <span>Texto</span>
+          </button>
+          <div class="pptist-shape-wrap">
+            <button type="button" class="pptist-btn" id="tbShapeToggle" title="Inserir forma">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1"/><circle cx="17" cy="7" r="4"/><path d="m14 14 7 7"/><path d="M3 17h8"/></svg>
+              <span>Formas ▾</span>
+            </button>
+            <div class="pptist-shape-popover" id="shapePopover">
+              <div class="pptist-shape-title">Formas básicas</div>
+              <div class="pptist-shape-grid">
+                <button type="button" class="pptist-shape-item" data-shape="rect"><span>▭</span> Retângulo</button>
+                <button type="button" class="pptist-shape-item" data-shape="round"><span>▢</span> Arredondado</button>
+                <button type="button" class="pptist-shape-item" data-shape="circle"><span>◯</span> Círculo</button>
+                <button type="button" class="pptist-shape-item" data-shape="line"><span>─</span> Linha</button>
+              </div>
+            </div>
+          </div>
+          <div class="pptist-shape-wrap" id="tbTableWrap">
+            <button type="button" class="pptist-btn" id="tbTableToggle" title="Inserir tabela">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+              <span>Tabela ▾</span>
+            </button>
+            <div class="pptist-table-popover" id="tablePopover">
+              <div class="pptist-shape-title" id="tblPickerLabel">Inserir tabela (3 × 3)</div>
+              <div class="tbl-grid-picker" id="tblGridPicker"></div>
+            </div>
+          </div>
+          <button type="button" class="pptist-btn" id="tbAddImage" title="Inserir imagem">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            <span>Imagem</span>
+          </button>
+        </div>
+
+        <div class="pptist-group">
+          <button type="button" class="pptist-btn" data-talign="left" title="Alinhar texto à esquerda">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>
+          </button>
+          <button type="button" class="pptist-btn" data-talign="center" title="Centralizar texto">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+          </button>
+          <button type="button" class="pptist-btn" data-talign="right" title="Alinhar texto à direita">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <button type="button" class="pptist-btn" data-talign="justify" title="Justificar texto">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+        </div>
+
+
+        <div class="pptist-group">
+          <button type="button" class="pptist-btn" id="tbDuplicate" title="Duplicar (Ctrl+D)">Duplicar</button>
+          <button type="button" class="pptist-btn" id="tbLock" title="Bloquear / Desbloquear">Trava</button>
+        </div>
+
+        <div class="pptist-group">
+          <button type="button" class="pptist-btn" id="tbZoomOut" title="Diminuir zoom">−</button>
+          <span class="pptist-zoom-label" id="tbZoomLabel" title="Ajustar à tela">100%</span>
+          <button type="button" class="pptist-btn" id="tbZoomIn" title="Aumentar zoom">+</button>
+          <button type="button" class="pptist-btn" id="tbZoomFit" title="Ajustar à tela">Ajustar</button>
+        </div>
+      </div>
       <div class="canvas-frame-wrap">
         <canvas id="studioCanvas" width="1280" height="720"></canvas>
       </div>
-      <div class="canvas-hint">Arraste · Redimensione nos cantos · Duplo clique no texto · Delete para remover</div>
+      <div class="canvas-hint">Arraste · Botão direito para opções · Ctrl+C/V/D · Setas para ajuste fino · Arraste miniaturas à esquerda para reordenar</div>
     </main>
 
-    <aside class="inspector">
-      <div class="panel-box">
-        <div class="panel-title">Inserir na Lâmina</div>
-        <div class="row-3">
-          <button type="button" id="btnAddText" class="btn">+ Texto</button>
-          <button type="button" id="btnAddRect" class="btn">+ Faixa</button>
-          <label class="file-pill">
-            + Imagem
-            <input type="file" id="imgUploadInput" accept="image/*" />
+<aside class="inspector">
+      <div style="display:none;" aria-hidden="true">
+        <button type="button" id="btnAddText"></button>
+        <button type="button" id="btnAddRect"></button>
+        <input type="file" id="imgUploadInput" accept="image/*" />
+      </div>
+      <div class="insp-tabs" id="inspectorTabs">
+        <button type="button" class="insp-tab-btn active" data-itab="element" title="Propriedades do elemento">✦ Elemento</button>
+        <button type="button" class="insp-tab-btn" data-itab="design" title="Fundo e lâmina">◫ Fundo</button>
+        <button type="button" class="insp-tab-btn" data-itab="layers" title="Camadas da lâmina">☰ Camadas</button>
+      </div>
+
+      <div class="insp-pane active" id="pane-element">
+        <div class="panel-box" id="objPropsBox">
+          <div class="panel-title">Elemento</div>
+          <label class="field-label">
+            Texto
+            <textarea id="objTextInput" rows="2" placeholder="Conteúdo..."></textarea>
           </label>
+          <div class="row-2">
+            <label class="field-label">
+              Fonte
+              <select id="objFontFamily">
+                <option value="Montserrat">Montserrat</option>
+                <option value="Roboto Condensed">Roboto Condensed</option>
+                <option value="Inter">Inter</option>
+                <option value="Arial">Arial</option>
+              </select>
+            </label>
+            <label class="field-label">
+              Tam.
+              <input type="number" id="objFontSize" min="10" max="140" value="32" />
+            </label>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Cor
+              <input type="color" id="objFillColor" value="#ffffff" />
+            </label>
+            <label class="field-label">
+              Alinhar
+              <select id="objTextAlign">
+                <option value="left">Esquerda</option>
+                <option value="center">Centro</option>
+                <option value="right">Direita</option>
+                <option value="justify">Justificado</option>
+              </select>
+            </label>
+          </div>
+          <div class="row-2">
+            <button type="button" class="btn-mini" id="btnToggleBold" title="Negrito (Ctrl+B)"><strong>B</strong></button>
+            <button type="button" class="btn-mini" id="btnToggleItalic" title="Itálico (Ctrl+I)"><em>I</em></button>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Letras
+              <input type="number" id="objCharSpacing" step="10" min="-200" max="800" value="0" />
+            </label>
+            <label class="field-label">
+              Linhas
+              <input type="number" id="objLineHeight" step="0.05" min="0.7" max="3" value="1.16" />
+            </label>
+          </div>
+          <div class="row-2" id="rectCornerRow" style="display:none;">
+            <label class="field-label">
+              Raio (px)
+              <input type="number" id="objCornerRadius" step="1" min="0" max="120" value="0" />
+            </label>
+            <button type="button" class="btn-mini" id="btnSquareCorners" title="Zerar raio dos cantos">0px</button>
+          </div>
+          <div class="icon-action-bar">
+            <button type="button" id="btnBringFront" class="icon-action-btn" title="Trazer para frente">↑ Frente</button>
+            <button type="button" id="btnSendBack" class="icon-action-btn" title="Enviar para trás">↓ Trás</button>
+            <button type="button" id="btnDelObj" class="icon-action-btn danger" title="Excluir elemento">✕</button>
+          </div>
+        </div>
+        <div class="panel-box" id="tablePropsBox" style="display:none;margin-top:8px;">
+          <div class="panel-title">Tabela</div>
+          <button type="button" class="btn btn-primary" id="btnOpenTableEditor" style="width:100%;margin-bottom:8px;">✎ Editar Células</button>
+          <div class="row-2" style="margin-bottom:6px;">
+            <button type="button" class="btn-mini" id="btnTblAddRow">+ Linha</button>
+            <button type="button" class="btn-mini" id="btnTblDelRow">− Linha</button>
+          </div>
+          <div class="row-2" style="margin-bottom:8px;">
+            <button type="button" class="btn-mini" id="btnTblAddCol">+ Coluna</button>
+            <button type="button" class="btn-mini" id="btnTblDelCol">− Coluna</button>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Cabeçalho
+              <input type="color" id="tblHeaderBg" value="#5b117a" />
+            </label>
+            <label class="field-label">
+              Txt Cabeç.
+              <input type="color" id="tblHeaderColor" value="#ffffff" />
+            </label>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Fundo
+              <input type="color" id="tblCellBg" value="#ffffff" />
+            </label>
+            <label class="field-label">
+              Zebra
+              <input type="color" id="tblZebraBg" value="#f3f4f6" />
+            </label>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Texto
+              <input type="color" id="tblTextColor" value="#1f2937" />
+            </label>
+            <label class="field-label">
+              Borda
+              <input type="color" id="tblBorderColor" value="#cbd5e1" />
+            </label>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Fonte
+              <select id="tblFontFamily">
+                <option value="Montserrat">Montserrat</option>
+                <option value="Roboto Condensed">Roboto Condensed</option>
+                <option value="Inter">Inter</option>
+                <option value="Arial">Arial</option>
+              </select>
+            </label>
+            <label class="field-label">
+              Tam.
+              <input type="number" id="tblFontSize" min="10" max="48" value="16" />
+            </label>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Alinhar
+              <select id="tblTextAlign">
+                <option value="left">Esquerda</option>
+                <option value="center">Centro</option>
+                <option value="right">Direita</option>
+              </select>
+            </label>
+            <label class="field-label" style="display:flex;align-items:center;gap:6px;margin-top:16px;cursor:pointer;">
+              <input type="checkbox" id="tblHasHeader" checked style="width:auto;" />
+              Cabeçalho
+            </label>
+          </div>
+          <div class="icon-action-bar">
+            <button type="button" id="btnTblBringFront" class="icon-action-btn" title="Trazer para frente">↑ Frente</button>
+            <button type="button" id="btnTblSendBack" class="icon-action-btn" title="Enviar para trás">↓ Trás</button>
+            <button type="button" id="btnTblDelObj" class="icon-action-btn danger" title="Excluir tabela">✕</button>
+          </div>
         </div>
       </div>
 
-      <div class="panel-box">
-        <div class="panel-title">Lâmina &amp; Fundo</div>
-        <label class="field-label">
-          Título interno da lâmina
-          <input type="text" id="slideTitleInput" />
-        </label>
-        <div class="row-2">
+      <div class="insp-pane" id="pane-design">
+        <div class="panel-box">
+          <div class="panel-title">Lâmina &amp; Fundo</div>
           <label class="field-label">
-            Cor de fundo
-            <input type="color" id="slideBgColor" value="#1e1b4b" />
+            Título
+            <input type="text" id="slideTitleInput" />
           </label>
-          <label class="field-label">
-            Imagem de fundo
-            <span class="file-pill">
-              Escolher arte
-              <input type="file" id="bgUploadInput" accept="image/*" />
-            </span>
-          </label>
+          <div class="row-2">
+            <label class="field-label">
+              Cor
+              <input type="color" id="slideBgColor" value="#1e1b4b" />
+            </label>
+            <label class="field-label">
+              Arte
+              <span class="file-pill">
+                + Arte
+                <input type="file" id="bgUploadInput" accept="image/*" />
+              </span>
+            </label>
+          </div>
+          <div class="swatch-row" id="bgSwatches">
+            <button type="button" class="swatch-dot" style="background:#1e1b4b;" data-bg="#1e1b4b" title="Roxo escuro"></button>
+            <button type="button" class="swatch-dot" style="background:#5b117a;" data-bg="#5b117a" title="Roxo emissora"></button>
+            <button type="button" class="swatch-dot" style="background:#ec1e79;" data-bg="#ec1e79" title="Magenta 104"></button>
+            <button type="button" class="swatch-dot" style="background:#0f172a;" data-bg="#0f172a" title="Grafite escuro"></button>
+            <button type="button" class="swatch-dot" style="background:#ffffff;" data-bg="#ffffff" title="Branco"></button>
+          </div>
         </div>
       </div>
 
-      <div class="panel-box" id="objPropsBox">
-        <div class="panel-title">Elemento Selecionado</div>
-        <label class="field-label">
-          Conteúdo do texto
-          <textarea id="objTextInput" rows="2"></textarea>
-        </label>
-        <div class="row-2">
-          <label class="field-label">
-            Fonte
-            <select id="objFontFamily">
-              <option value="Montserrat">Montserrat</option>
-              <option value="Roboto Condensed">Roboto Condensed</option>
-              <option value="Inter">Inter</option>
-              <option value="Arial">Arial</option>
-            </select>
-          </label>
-          <label class="field-label">
-            Tamanho (px)
-            <input type="number" id="objFontSize" min="10" max="140" value="32" />
-          </label>
-        </div>
-        <div class="row-2">
-          <label class="field-label">
-            Cor / Preenchimento
-            <input type="color" id="objFillColor" value="#ffffff" />
-          </label>
-          <label class="field-label">
-            Alinhamento
-            <select id="objTextAlign">
-              <option value="left">Esquerda</option>
-              <option value="center">Centro</option>
-              <option value="right">Direita</option>
-            </select>
-          </label>
-        </div>
-        <div class="row-2">
-          <button type="button" class="btn-mini" id="btnToggleBold" style="font-weight:700;">Negrito (B)</button>
-          <button type="button" class="btn-mini" id="btnToggleItalic" style="font-style:italic;">Itálico (I)</button>
-        </div>
-        <div class="row-2">
-          <label class="field-label">
-            Espaço letras
-            <input type="number" id="objCharSpacing" step="10" min="-200" max="800" value="0" />
-          </label>
-          <label class="field-label">
-            Espaço linhas
-            <input type="number" id="objLineHeight" step="0.05" min="0.7" max="3" value="1.16" />
-          </label>
-        </div>
-        <div class="row-2" id="rectCornerRow" style="display:none;">
-          <label class="field-label">
-            Raio cantos (px)
-            <input type="number" id="objCornerRadius" step="1" min="0" max="120" value="0" />
-          </label>
-          <button type="button" class="btn-mini" id="btnSquareCorners">Sem arredondar (0)</button>
-        </div>
-        <div class="row-3">
-          <button type="button" id="btnBringFront" class="btn">Frente</button>
-          <button type="button" id="btnSendBack" class="btn">Trás</button>
-          <button type="button" id="btnDelObj" class="btn btn-danger">Remover</button>
+      <div class="insp-pane" id="pane-layers">
+        <div class="panel-box" id="layersBox">
+          <div class="panel-title">Camadas</div>
+          <div class="layers-list" id="layersList"></div>
         </div>
       </div>
     </aside>
   </div>
 
+  <div class="studio-ctx-menu" id="studioCtxMenu">
+    <button type="button" class="studio-ctx-item" data-ctx="copy"><span>Copiar</span><kbd>Ctrl+C</kbd></button>
+    <button type="button" class="studio-ctx-item" data-ctx="paste"><span>Colar</span><kbd>Ctrl+V</kbd></button>
+    <button type="button" class="studio-ctx-item" data-ctx="duplicate"><span>Duplicar</span><kbd>Ctrl+D</kbd></button>
+    <div class="studio-ctx-sep"></div>
+    <button type="button" class="studio-ctx-item" data-align="centerH"><span>Centrar na lâmina (H)</span><kbd></kbd></button>
+    <button type="button" class="studio-ctx-item" data-align="centerV"><span>Centrar na lâmina (V)</span><kbd></kbd></button>
+    <div class="studio-ctx-sep"></div>
+    <button type="button" class="studio-ctx-item" data-ctx="front"><span>Trazer para frente</span><kbd></kbd></button>
+    <button type="button" class="studio-ctx-item" data-ctx="back"><span>Enviar para trás</span><kbd></kbd></button>
+    <button type="button" class="studio-ctx-item" data-ctx="lock"><span id="ctxLockLabel">Bloquear</span><kbd></kbd></button>
+    <div class="studio-ctx-sep"></div>
+    <button type="button" class="studio-ctx-item danger" data-ctx="delete"><span>Excluir</span><kbd>Del</kbd></button>
+  </div>
+  <div class="tbl-modal-backdrop" id="tableEditorModal">
+    <div class="tbl-modal">
+      <div class="tbl-modal-head">
+        <span>Editar Conteúdo da Tabela</span>
+        <button type="button" class="pptist-btn" id="btnCloseTblModal">✕</button>
+      </div>
+      <div class="tbl-modal-body">
+        <table class="tbl-editor-table" id="tblEditorGrid"></table>
+      </div>
+      <div class="tbl-modal-foot">
+        <div class="tbl-btn-row">
+          <button type="button" class="btn" id="btnModalAddRow">+ Linha</button>
+          <button type="button" class="btn" id="btnModalDelRow">− Linha</button>
+          <button type="button" class="btn" id="btnModalAddCol">+ Coluna</button>
+          <button type="button" class="btn" id="btnModalDelCol">− Coluna</button>
+        </div>
+        <div class="tbl-btn-row">
+          <button type="button" class="btn" id="btnCancelTblModal">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="btnApplyTblModal">Aplicar na Tabela</button>
+        </div>
+      </div>
+    </div>
+  </div>
   <script>
     (function () {
       const PRODUCTS = <?php echo json_encode($products->map(function ($p) {
@@ -466,7 +1039,7 @@
         const prevZoom = canvas.getZoom();
         canvas.setZoom(1);
         canvas.setDimensions({ width: W, height: H });
-        s.canvas_json = canvas.toJSON(['selectable', 'evented']);
+        s.canvas_json = canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']);
         canvas.setZoom(prevZoom);
         canvas.setDimensions({ width: Math.round(W * prevZoom), height: Math.round(H * prevZoom) });
       }
@@ -565,6 +1138,7 @@
       }
 
       let canvasLoadSeq = 0;
+      let isLoadingSlideCanvas = false;
 
       function loadSlideIntoCanvas(idx) {
         activeIdx = Math.max(0, Math.min(slides.length - 1, idx));
@@ -575,7 +1149,9 @@
         document.getElementById('slideTitleInput').value = s.title || '';
         const prevZoom = canvas.getZoom();
 
+        isLoadingSlideCanvas = true;
         return (async () => {
+          try {
           await ensureStudioFontsLoaded();
           if (mySeq !== canvasLoadSeq) return;
 
@@ -670,6 +1246,11 @@
             titleObj.setControlsVisibility({ mt: false, mb: false, tl: false, tr: false, bl: false, br: false });
             canvas.add(titleObj);
             await finishBg();
+          }
+          } finally {
+            if (mySeq === canvasLoadSeq) {
+              isLoadingSlideCanvas = false;
+            }
           }
         })();
       }
@@ -1064,7 +1645,7 @@
         canvas.setZoom(1);
         canvas.setDimensions({ width: W, height: H });
         const snap = {
-          canvas_json: canvas.toJSON(['selectable', 'evented', 'editable']),
+          canvas_json: canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']),
           backgroundColor: canvas.backgroundColor || '#1e1b4b',
           background_image: slides[activeIdx].background_image || null,
         };
@@ -1240,13 +1821,12 @@
 
       const origLoadSlideIntoCanvas = loadSlideIntoCanvas;
       loadSlideIntoCanvas = function (idx) {
-        origLoadSlideIntoCanvas(idx);
-        setTimeout(() => {
+        return Promise.resolve(origLoadSlideIntoCanvas(idx)).then(() => {
           const key = String(activeIdx);
           if (!undoStacks[key] || undoStacks[key].length === 0) {
             captureHistoryState();
           }
-        }, 140);
+        });
       };
 
       document.addEventListener('keydown', (e) => {
@@ -1285,14 +1865,15 @@
             canvas.setZoom(1);
             canvas.setDimensions({ width: W, height: H });
             reflowAllTextObjects();
-            const dataUrl = canvas.toDataURL({ format: 'png', multiplier: 1 });
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const dataUrl = canvas.toDataURL({ format: 'png', multiplier: 1.5 });
             payloadSlides.push({
               title: slides[i].title || `Lâmina ${i + 1}`,
               subtitle: slides[i].subtitle || '',
               body: slides[i].body || '',
               layout: 'canvas_16_9',
               background_image: slides[i].background_image || null,
-              canvas_json: canvas.toJSON(['selectable', 'evented']),
+              canvas_json: canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']),
               image_data_url: dataUrl,
             });
           }
@@ -1406,8 +1987,7 @@
                   || proposalDirtyKeys.has(key)
                   || !s.preview_image
                   || (s.title || '') !== init.title
-                  || (s.background_image || '') !== init.bg
-                  || jsonStr !== init.jsonStr;
+                  || (s.background_image || '') !== init.bg;
                 if (changed) indicesToRender.push(idx);
               });
 
@@ -1431,12 +2011,13 @@
                 canvas.setZoom(1);
                 canvas.setDimensions({ width: W, height: H });
                 reflowAllTextObjects();
+                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-                let dataUrl = canvas.toDataURL({ format: 'png', multiplier: 1 });
+                let dataUrl = canvas.toDataURL({ format: 'png', multiplier: 1.5 });
                 let blob = dataUrlToBlob(dataUrl);
                 let ext = 'png';
                 if (blob.size > 7 * 1024 * 1024) {
-                  dataUrl = canvas.toDataURL({ format: 'jpeg', quality: 0.92, multiplier: 1 });
+                  dataUrl = canvas.toDataURL({ format: 'png', multiplier: 1.5 });
                   blob = dataUrlToBlob(dataUrl);
                   ext = 'jpg';
                 }
@@ -1447,7 +2028,7 @@
                 slides[i].preview_image = uploadedPath;
                 slides[i].photos = [uploadedPath];
                 slides[i].layout = 'canvas_16_9';
-                slides[i].canvas_json = canvas.toJSON(['selectable', 'evented']);
+                slides[i].canvas_json = canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']);
                 slides[i].custom_edited = true;
               }
 
@@ -1486,9 +2067,18 @@
           });
         }
 
-        // Marca slide ativo como editado em qualquer alteração no canvas ou controles
+        // Marca slide ativo como editado apenas em alterações reais do usuário
         ['object:modified', 'object:added', 'object:removed', 'text:changed'].forEach((ev) => {
-          canvas.on(ev, markActiveProposalSlideDirty);
+          canvas.on(ev, () => {
+            if (isLoadingSlideCanvas) return;
+            markActiveProposalSlideDirty();
+          });
+        });
+        document.addEventListener('click', (e) => {
+          if (isLoadingSlideCanvas) return;
+          if (e.target && e.target.closest('#objPropsBox button, #btnClearBg')) {
+            markActiveProposalSlideDirty();
+          }
         });
         document.addEventListener('input', (e) => {
           if (e.target && e.target.closest('aside, .toolbar, .inspector')) {
@@ -1553,6 +2143,921 @@
       } else {
         ensureStudioFontsLoaded().then(() => loadProductSlides(currentProduct));
       }
+
+      // === PPTist Entrega 1: Toolbar, Context Menu, Atalhos, Zoom e Reordenação de Lâminas ===
+      (function initPptistEntrega1() {
+        let studioClipboard = null;
+        const ctxMenu = document.getElementById('studioCtxMenu');
+        const zoomLabel = document.getElementById('tbZoomLabel');
+        const lockBtn = document.getElementById('tbLock');
+        const ctxLockLabel = document.getElementById('ctxLockLabel');
+
+        function updateZoomBadge() {
+          if (!zoomLabel) return;
+          const pct = Math.round((canvas.getZoom() || 1) * 100);
+          zoomLabel.textContent = pct + '%';
+        }
+
+        function setManualZoom(nextZoom) {
+          const z = Math.max(0.25, Math.min(2.0, Number(nextZoom) || 1));
+          canvas.setZoom(z);
+          canvas.setDimensions({ width: Math.round(W * z), height: Math.round(H * z) });
+          canvas.renderAll();
+          updateZoomBadge();
+        }
+
+        function isObjLocked(obj) {
+          return Boolean(obj && obj.lockMovementX && obj.lockMovementY);
+        }
+
+        function updateLockUi() {
+          const obj = canvas.getActiveObject();
+          const locked = isObjLocked(obj);
+          if (lockBtn) {
+            lockBtn.classList.toggle('active', locked);
+            lockBtn.textContent = locked ? '🔒 Travado' : '🔓 Trava';
+          }
+          if (ctxLockLabel) {
+            ctxLockLabel.textContent = locked ? 'Desbloquear' : 'Bloquear';
+          }
+        }
+
+        function toggleLockActive() {
+          const obj = canvas.getActiveObject();
+          if (!obj) return;
+          const next = !isObjLocked(obj);
+          obj.set({
+            lockMovementX: next,
+            lockMovementY: next,
+            lockScalingX: next,
+            lockScalingY: next,
+            lockRotation: next,
+            hasControls: !next,
+            editable: !next,
+          });
+          canvas.renderAll();
+          updateLockUi();
+          if (typeof captureHistoryState === 'function') captureHistoryState();
+        }
+
+        function copyActive() {
+          const obj = canvas.getActiveObject();
+          if (!obj) return;
+          obj.clone((cloned) => {
+            studioClipboard = cloned;
+            setStatus('Elemento copiado.');
+          });
+        }
+
+        function pasteClipboard() {
+          if (!studioClipboard) return;
+          studioClipboard.clone((clonedObj) => {
+            canvas.discardActiveObject();
+            clonedObj.set({
+              left: (clonedObj.left || 0) + 24,
+              top: (clonedObj.top || 0) + 24,
+              evented: true,
+              selectable: true,
+            });
+            if (clonedObj.type === 'activeSelection') {
+              clonedObj.canvas = canvas;
+              clonedObj.forEachObject((o) => canvas.add(o));
+              clonedObj.setCoords();
+            } else {
+              canvas.add(clonedObj);
+            }
+            studioClipboard.top = (studioClipboard.top || 0) + 24;
+            studioClipboard.left = (studioClipboard.left || 0) + 24;
+            canvas.setActiveObject(clonedObj);
+            canvas.requestRenderAll();
+            syncInspectorFromActive();
+            if (typeof captureHistoryState === 'function') captureHistoryState();
+          });
+        }
+
+        function duplicateActive() {
+          const obj = canvas.getActiveObject();
+          if (!obj) return;
+          obj.clone((clonedObj) => {
+            canvas.discardActiveObject();
+            clonedObj.set({
+              left: (clonedObj.left || 0) + 24,
+              top: (clonedObj.top || 0) + 24,
+              evented: true,
+              selectable: true,
+            });
+            if (clonedObj.type === 'activeSelection') {
+              clonedObj.canvas = canvas;
+              clonedObj.forEachObject((o) => canvas.add(o));
+              clonedObj.setCoords();
+            } else {
+              canvas.add(clonedObj);
+            }
+            canvas.setActiveObject(clonedObj);
+            canvas.requestRenderAll();
+            syncInspectorFromActive();
+            if (typeof captureHistoryState === 'function') captureHistoryState();
+          });
+        }
+
+        function deleteActiveSelection() {
+          const active = canvas.getActiveObject();
+          if (!active || isObjLocked(active)) return;
+          if (active.type === 'activeSelection') {
+            active.forEachObject((o) => {
+              if (!isObjLocked(o)) canvas.remove(o);
+            });
+          } else {
+            canvas.remove(active);
+          }
+          canvas.discardActiveObject();
+          canvas.requestRenderAll();
+          syncInspectorFromActive();
+          if (typeof captureHistoryState === 'function') captureHistoryState();
+        }
+
+        function alignActive(mode) {
+          const obj = canvas.getActiveObject();
+          if (!obj || isObjLocked(obj)) return;
+          const bw = obj.getScaledWidth();
+          const bh = obj.getScaledHeight();
+          if (mode === 'left') obj.set('left', 0);
+          if (mode === 'centerH') obj.set('left', Math.round((W - bw) / 2));
+          if (mode === 'right') obj.set('left', Math.round(W - bw));
+          if (mode === 'top') obj.set('top', 0);
+          if (mode === 'centerV') obj.set('top', Math.round((H - bh) / 2));
+          if (mode === 'bottom') obj.set('top', Math.round(H - bh));
+          obj.setCoords();
+          canvas.requestRenderAll();
+          if (typeof captureHistoryState === 'function') captureHistoryState();
+        }
+
+        // Toolbar listeners
+        document.getElementById('tbUndo')?.addEventListener('click', () => {
+          if (typeof undoLastChange === 'function') undoLastChange();
+        });
+        document.getElementById('tbRedo')?.addEventListener('click', () => {
+          if (typeof redoLastChange === 'function') redoLastChange();
+        });
+        document.getElementById('tbDuplicate')?.addEventListener('click', duplicateActive);
+        lockBtn?.addEventListener('click', toggleLockActive);
+
+        document.querySelectorAll('#pptistToolbar [data-align]').forEach((btn) => {
+          btn.addEventListener('click', () => alignActive(btn.dataset.align));
+        });
+
+        document.getElementById('tbZoomOut')?.addEventListener('click', () => setManualZoom((canvas.getZoom() || 1) - 0.1));
+        document.getElementById('tbZoomIn')?.addEventListener('click', () => setManualZoom((canvas.getZoom() || 1) + 0.1));
+        document.getElementById('tbZoomFit')?.addEventListener('click', () => {
+          if (typeof scaleCanvasToFit === 'function') scaleCanvasToFit();
+          updateZoomBadge();
+        });
+        zoomLabel?.addEventListener('click', () => {
+          if (typeof scaleCanvasToFit === 'function') scaleCanvasToFit();
+          updateZoomBadge();
+        });
+
+        canvas.on('selection:created', updateLockUi);
+        canvas.on('selection:updated', updateLockUi);
+        canvas.on('selection:cleared', updateLockUi);
+
+        // Context Menu (botão direito no palco)
+        function hideCtxMenu() {
+          if (ctxMenu) ctxMenu.style.display = 'none';
+        }
+        const wrap = document.querySelector('.canvas-frame-wrap');
+        if (wrap && ctxMenu) {
+          wrap.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            const target = canvas.findTarget(e, false);
+            if (target) {
+              canvas.setActiveObject(target);
+              canvas.requestRenderAll();
+              syncInspectorFromActive();
+            }
+            updateLockUi();
+            ctxMenu.style.display = 'block';
+            const mw = ctxMenu.offsetWidth || 195;
+            const mh = ctxMenu.offsetHeight || 220;
+            const x = Math.min(window.innerWidth - mw - 8, e.clientX);
+            const y = Math.min(window.innerHeight - mh - 8, e.clientY);
+            ctxMenu.style.left = Math.max(8, x) + 'px';
+            ctxMenu.style.top = Math.max(8, y) + 'px';
+          });
+
+          ctxMenu.querySelectorAll('[data-ctx]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const act = btn.dataset.ctx;
+              hideCtxMenu();
+              const obj = canvas.getActiveObject();
+              if (act === 'copy') copyActive();
+              else if (btn.dataset.align) {
+                const mode = btn.dataset.align;
+                if (obj && !(obj.lockMovementX && obj.lockMovementY)) {
+                  const bw = obj.getScaledWidth();
+                  const bh = obj.getScaledHeight();
+                  if (mode === 'centerH') obj.set('left', Math.round((W - bw) / 2));
+                  if (mode === 'centerV') obj.set('top', Math.round((H - bh) / 2));
+                  obj.setCoords();
+                  canvas.requestRenderAll();
+                  if (typeof captureHistoryState === 'function') captureHistoryState();
+                }
+              }
+              else if (act === 'paste') pasteClipboard();
+              else if (act === 'duplicate') duplicateActive();
+              else if (act === 'front' && obj) { obj.bringToFront(); canvas.requestRenderAll(); }
+              else if (act === 'back' && obj) { obj.sendToBack(); canvas.requestRenderAll(); }
+              else if (act === 'lock') toggleLockActive();
+              else if (act === 'delete') deleteActiveSelection();
+            });
+          });
+
+          document.addEventListener('click', (e) => {
+            if (!ctxMenu.contains(e.target)) hideCtxMenu();
+          });
+          document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') hideCtxMenu();
+          });
+        }
+
+        // Atalhos de teclado estilo PPTist
+        document.addEventListener('keydown', (e) => {
+          const activeTag = document.activeElement?.tagName || '';
+          const activeObj = canvas.getActiveObject();
+          const isEditingText = Boolean(activeObj && activeObj.isEditing);
+          if (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag) || isEditingText) return;
+
+          const isMod = e.ctrlKey || e.metaKey;
+          const k = (e.key || '').toLowerCase();
+
+          if (isMod && k === 'c') {
+            e.preventDefault();
+            copyActive();
+          } else if (isMod && k === 'v') {
+            e.preventDefault();
+            pasteClipboard();
+          } else if (isMod && k === 'd') {
+            e.preventDefault();
+            duplicateActive();
+          } else if (isMod && k === 'a') {
+            e.preventDefault();
+            const objs = canvas.getObjects().filter((o) => o.selectable && !o.excludeFromExport);
+            if (objs.length) {
+              const sel = new fabric.ActiveSelection(objs, { canvas });
+              canvas.setActiveObject(sel);
+              canvas.requestRenderAll();
+            }
+          } else if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k) && activeObj && !isObjLocked(activeObj)) {
+            e.preventDefault();
+            const step = e.shiftKey ? 10 : 1;
+            if (k === 'arrowup') activeObj.top -= step;
+            if (k === 'arrowdown') activeObj.top += step;
+            if (k === 'arrowleft') activeObj.left -= step;
+            if (k === 'arrowright') activeObj.left += step;
+            activeObj.setCoords();
+            canvas.requestRenderAll();
+          }
+        });
+
+        // Reordenação de lâminas por Drag & Drop nas miniaturas
+        let dragFromIdx = null;
+        function bindSlideThumbDrag() {
+          const list = document.getElementById('slidesList');
+          if (!list) return;
+          list.querySelectorAll('[data-sidx]').forEach((el) => {
+            el.setAttribute('draggable', 'true');
+            el.addEventListener('dragstart', (e) => {
+              dragFromIdx = Number(el.dataset.sidx);
+              el.classList.add('dragging');
+              if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+            });
+            el.addEventListener('dragend', () => {
+              el.classList.remove('dragging');
+              list.querySelectorAll('.drag-over').forEach((x) => x.classList.remove('drag-over'));
+            });
+            el.addEventListener('dragover', (e) => {
+              e.preventDefault();
+              el.classList.add('drag-over');
+            });
+            el.addEventListener('dragleave', () => {
+              el.classList.remove('drag-over');
+            });
+            el.addEventListener('drop', (e) => {
+              e.preventDefault();
+              el.classList.remove('drag-over');
+              const toIdx = Number(el.dataset.sidx);
+              if (dragFromIdx === null || dragFromIdx === toIdx) return;
+              snapshotCurrentSlide();
+              const moved = slides.splice(dragFromIdx, 1)[0];
+              slides.splice(toIdx, 0, moved);
+              let nextActive = activeIdx;
+              if (activeIdx === dragFromIdx) nextActive = toIdx;
+              else if (dragFromIdx < activeIdx && toIdx >= activeIdx) nextActive--;
+              else if (dragFromIdx > activeIdx && toIdx <= activeIdx) nextActive++;
+              dragFromIdx = null;
+              loadSlideIntoCanvas(nextActive);
+            });
+          });
+        }
+
+        const origRenderThumbs = renderThumbnails;
+        renderThumbnails = function () {
+          origRenderThumbs();
+          bindSlideThumbDrag();
+        };
+        bindSlideThumbDrag();
+
+        window.addEventListener('resize', () => setTimeout(updateZoomBadge, 60));
+        setTimeout(updateZoomBadge, 250);
+      })();
+
+      // === PPTist v2: Formas, Alinhamento Justificado, Swatches & Camadas ===
+      (function initPptistV2() {
+        const shapePopover = document.getElementById('shapePopover');
+        document.getElementById('tbShapeToggle')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          shapePopover?.classList.toggle('open');
+        });
+        document.addEventListener('click', (e) => {
+          if (shapePopover && !shapePopover.contains(e.target) && e.target.id !== 'tbShapeToggle') {
+            shapePopover.classList.remove('open');
+          }
+        });
+
+        document.querySelectorAll('[data-shape]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const kind = btn.dataset.shape;
+            shapePopover?.classList.remove('open');
+            let created = null;
+            if (kind === 'rect' || kind === 'round') {
+              created = new fabric.Rect({
+                left: 140,
+                top: 200,
+                width: 380,
+                height: 76,
+                rx: kind === 'round' ? 16 : 0,
+                ry: kind === 'round' ? 16 : 0,
+                fill: '#ec1e79',
+              });
+            } else if (kind === 'circle') {
+              created = new fabric.Ellipse({
+                left: 220,
+                top: 180,
+                rx: 90,
+                ry: 90,
+                fill: '#f97316',
+              });
+            } else if (kind === 'line') {
+              created = new fabric.Rect({
+                left: 120,
+                top: 260,
+                width: 460,
+                height: 6,
+                rx: 3,
+                ry: 3,
+                fill: '#ffffff',
+              });
+            }
+            if (created) {
+              canvas.add(created);
+              canvas.setActiveObject(created);
+              canvas.requestRenderAll();
+              syncInspectorFromActive();
+              if (typeof captureHistoryState === 'function') captureHistoryState();
+            }
+          });
+        });
+
+        document.getElementById('tbAddText')?.addEventListener('click', () => {
+          document.getElementById('btnAddText')?.click();
+        });
+        document.getElementById('tbAddImage')?.addEventListener('click', () => {
+          document.getElementById('imgUploadInput')?.click();
+        });
+
+        function applyTextAlignAll(alignVal) {
+          const obj = canvas.getActiveObject();
+          if (!obj) return;
+          if (obj.type === 'activeSelection') {
+            obj.forEachObject((o) => { if ('textAlign' in o) o.set('textAlign', alignVal); });
+          } else if ('textAlign' in obj) {
+            obj.set('textAlign', alignVal);
+          }
+          const sel = document.getElementById('objTextAlign');
+          if (sel) sel.value = alignVal;
+          document.querySelectorAll('[data-talign]').forEach((b) => {
+            b.classList.toggle('active', b.dataset.talign === alignVal);
+          });
+          canvas.requestRenderAll();
+          if (typeof captureHistoryState === 'function') captureHistoryState();
+        }
+
+        document.querySelectorAll('[data-talign]').forEach((btn) => {
+          btn.addEventListener('click', () => applyTextAlignAll(btn.dataset.talign));
+        });
+
+        document.querySelectorAll('#bgSwatches [data-bg]').forEach((dot) => {
+          dot.addEventListener('click', () => {
+            const hex = dot.dataset.bg;
+            const inp = document.getElementById('slideBgColor');
+            if (inp) inp.value = hex;
+            canvas.backgroundColor = hex;
+            canvas.requestRenderAll();
+            if (typeof captureHistoryState === 'function') captureHistoryState();
+          });
+        });
+
+        function renderLayersList() {
+          const box = document.getElementById('layersList');
+          if (!box) return;
+          const objs = canvas.getObjects().filter((o) => !o.excludeFromExport);
+          const active = canvas.getActiveObject();
+          const reversed = objs.map((obj, idx) => ({ obj, idx })).reverse();
+
+          if (!reversed.length) {
+            box.innerHTML = '<div style="font-size:11px;color:#94a3b8;">Nenhum elemento nesta lâmina.</div>';
+            return;
+          }
+
+          box.innerHTML = reversed.map(({ obj, idx }) => {
+            const isSel = obj === active;
+            const locked = Boolean(obj.lockMovementX && obj.lockMovementY);
+            const hidden = obj.visible === false;
+            const label = obj.text
+              ? obj.text.replace(/\s+/g, ' ').trim().slice(0, 22)
+              : (obj.studioTable ? ('Tabela ' + obj.studioTable.rows + '×' + obj.studioTable.cols) : (obj.type === 'image' ? 'Imagem' : (obj.type === 'ellipse' ? 'Círculo' : (obj.type === 'rect' ? 'Forma' : (obj.type || 'Elemento')))));
+            return `
+              <div class="layer-row ${isSel ? 'selected' : ''}" data-lidx="${idx}">
+                <span class="layer-name">${label || 'Elemento'}</span>
+                <span class="layer-actions">
+                  <button type="button" class="layer-btn ${hidden ? 'on' : ''}" data-lact="vis" data-lidx="${idx}" title="Ocultar/Mostrar">${hidden ? '🙈' : '👁'}</button>
+                  <button type="button" class="layer-btn ${locked ? 'on' : ''}" data-lact="lock" data-lidx="${idx}" title="Bloquear/Desbloquear">${locked ? '🔒' : '🔓'}</button>
+                  <button type="button" class="layer-btn" data-lact="up" data-lidx="${idx}" title="Subir camada">↑</button>
+                  <button type="button" class="layer-btn" data-lact="down" data-lidx="${idx}" title="Descer camada">↓</button>
+                </span>
+              </div>
+            `;
+          }).join('');
+
+          box.querySelectorAll('.layer-row').forEach((row) => {
+            row.addEventListener('click', (e) => {
+              if (e.target.closest('[data-lact]')) return;
+              const idx = Number(row.dataset.lidx);
+              const target = objs[idx];
+              if (target) {
+                canvas.setActiveObject(target);
+                canvas.requestRenderAll();
+                syncInspectorFromActive();
+                renderLayersList();
+              }
+            });
+          });
+
+          box.querySelectorAll('[data-lact]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const act = btn.dataset.lact;
+              const idx = Number(btn.dataset.lidx);
+              const target = objs[idx];
+              if (!target) return;
+              if (act === 'vis') {
+                target.set('visible', target.visible === false ? true : false);
+              } else if (act === 'lock') {
+                const next = !(target.lockMovementX && target.lockMovementY);
+                target.set({
+                  lockMovementX: next, lockMovementY: next,
+                  lockScalingX: next, lockScalingY: next,
+                  lockRotation: next, hasControls: !next, editable: !next,
+                });
+              } else if (act === 'up') {
+                target.bringForward();
+              } else if (act === 'down') {
+                target.sendBackwards();
+              }
+              canvas.requestRenderAll();
+              renderLayersList();
+              if (typeof captureHistoryState === 'function') captureHistoryState();
+            });
+          });
+        }
+
+        const origSync = syncInspectorFromActive;
+        syncInspectorFromActive = function () {
+          origSync();
+          const obj = canvas.getActiveObject();
+          const curAlign = obj?.textAlign || '';
+          document.querySelectorAll('[data-talign]').forEach((b) => {
+            b.classList.toggle('active', Boolean(curAlign) && b.dataset.talign === curAlign);
+          });
+          renderLayersList();
+        };
+
+        ['object:added', 'object:removed', 'object:modified', 'selection:created', 'selection:updated', 'selection:cleared'].forEach((ev) => {
+          canvas.on(ev, renderLayersList);
+        });
+        setTimeout(renderLayersList, 300);
+      })();
+
+      // === Troca de abas do inspetor lateral ===
+      (function initInspectorTabs() {
+        const btns = document.querySelectorAll('#inspectorTabs [data-itab]');
+        const panes = {
+          element: document.getElementById('pane-element'),
+          design: document.getElementById('pane-design'),
+          layers: document.getElementById('pane-layers'),
+        };
+        function activateTab(tabName) {
+          btns.forEach((b) => b.classList.toggle('active', b.dataset.itab === tabName));
+          Object.entries(panes).forEach(([k, el]) => {
+            if (el) el.classList.toggle('active', k === tabName);
+          });
+        }
+        btns.forEach((b) => b.addEventListener('click', () => activateTab(b.dataset.itab)));
+        canvas.on('selection:created', () => activateTab('element'));
+        canvas.on('selection:updated', () => activateTab('element'));
+      })();
+
+      // === PPTist Tables: Criação, Estilo, Edição de Células e Redimensionamento Limpo ===
+      (function initStudioTables() {
+        const origGroupToObj = fabric.Group.prototype.toObject;
+        fabric.Group.prototype.toObject = function (propsToInclude) {
+          return origGroupToObj.call(this, (propsToInclude || []).concat(['studioTable']));
+        };
+
+        const tablePopover = document.getElementById('tablePopover');
+        const pickerEl = document.getElementById('tblGridPicker');
+        const pickerLabel = document.getElementById('tblPickerLabel');
+        const tablePropsBox = document.getElementById('tablePropsBox');
+        const objPropsBox = document.getElementById('objPropsBox');
+        const modal = document.getElementById('tableEditorModal');
+        const editorGrid = document.getElementById('tblEditorGrid');
+
+        let modalDraft = null;
+        let modalTarget = null;
+
+        function defaultTableData(rows, cols) {
+          const out = [];
+          for (let r = 0; r < rows; r++) {
+            const row = [];
+            for (let c = 0; c < cols; c++) {
+              if (r === 0) row.push('Coluna ' + (c + 1));
+              else row.push('Item ' + r + '.' + (c + 1));
+            }
+            out.push(row);
+          }
+          return out;
+        }
+
+        function normalizeTableCfg(raw) {
+          const cfg = Object.assign({
+            rows: 3,
+            cols: 3,
+            width: 780,
+            rowHeight: 48,
+            headerBg: '#5b117a',
+            headerColor: '#ffffff',
+            cellBg: '#ffffff',
+            zebraBg: '#f3f4f6',
+            textColor: '#1f2937',
+            borderColor: '#cbd5e1',
+            borderWidth: 1,
+            fontSize: 16,
+            fontFamily: 'Montserrat',
+            textAlign: 'left',
+            hasHeader: true,
+            data: [],
+          }, raw || {});
+
+          cfg.rows = Math.max(1, Math.min(12, Number(cfg.rows) || 3));
+          cfg.cols = Math.max(1, Math.min(8, Number(cfg.cols) || 3));
+          cfg.width = Math.max(220, Math.min(1200, Number(cfg.width) || 780));
+          cfg.rowHeight = Math.max(28, Math.min(140, Number(cfg.rowHeight) || 48));
+          cfg.fontSize = Math.max(10, Math.min(48, Number(cfg.fontSize) || 16));
+          cfg.borderWidth = Math.max(0, Math.min(6, Number(cfg.borderWidth ?? 1)));
+
+          if (!Array.isArray(cfg.data)) cfg.data = [];
+          while (cfg.data.length < cfg.rows) {
+            cfg.data.push(new Array(cfg.cols).fill(''));
+          }
+          cfg.data = cfg.data.slice(0, cfg.rows).map((row) => {
+            const arr = Array.isArray(row) ? row.slice(0, cfg.cols) : [];
+            while (arr.length < cfg.cols) arr.push('');
+            return arr.map((v) => String(v ?? ''));
+          });
+          return cfg;
+        }
+
+        function buildTableGroup(rawCfg, keepPosFrom) {
+          const cfg = normalizeTableCfg(rawCfg);
+          const colW = cfg.width / cfg.cols;
+          const padX = 12;
+          const padY = 8;
+
+          const rowHeights = [];
+          const textMatrix = [];
+
+          for (let r = 0; r < cfg.rows; r++) {
+            const isHeader = Boolean(cfg.hasHeader && r === 0);
+            let maxH = cfg.rowHeight;
+            const rowTexts = [];
+
+            for (let c = 0; c < cfg.cols; c++) {
+              const tb = new fabric.Textbox(cfg.data[r][c] || '', {
+                width: Math.max(24, colW - padX * 2),
+                fontFamily: cfg.fontFamily,
+                fontSize: cfg.fontSize,
+                fontWeight: isHeader ? '700' : '500',
+                fill: isHeader ? cfg.headerColor : cfg.textColor,
+                textAlign: cfg.textAlign || 'left',
+                lineHeight: 1.18,
+                splitByGrapheme: false,
+                objectCaching: false,
+              });
+              tb.initDimensions();
+              const needed = Math.ceil((tb.height || cfg.fontSize) + padY * 2);
+              if (needed > maxH) maxH = needed;
+              rowTexts.push(tb);
+            }
+            rowHeights.push(maxH);
+            textMatrix.push(rowTexts);
+          }
+
+          cfg.rowHeights = rowHeights;
+          const totalH = rowHeights.reduce((acc, h) => acc + h, 0);
+          cfg.height = totalH;
+
+          const items = [];
+          let curY = 0;
+
+          for (let r = 0; r < cfg.rows; r++) {
+            const rh = rowHeights[r];
+            const isHeader = Boolean(cfg.hasHeader && r === 0);
+            const fill = isHeader ? cfg.headerBg : (r % 2 === 0 ? cfg.zebraBg : cfg.cellBg);
+
+            for (let c = 0; c < cfg.cols; c++) {
+              const cellX = c * colW;
+              items.push(new fabric.Rect({
+                left: cellX,
+                top: curY,
+                width: colW,
+                height: rh,
+                fill: fill,
+                stroke: cfg.borderColor,
+                strokeWidth: cfg.borderWidth,
+                strokeUniform: true,
+                objectCaching: false,
+              }));
+
+              const tb = textMatrix[r][c];
+              const tbH = tb.height || cfg.fontSize;
+              tb.set({
+                left: cellX + padX,
+                top: curY + Math.max(padY, (rh - tbH) / 2),
+              });
+              items.push(tb);
+            }
+            curY += rh;
+          }
+
+          const group = new fabric.Group(items, {
+            left: keepPosFrom ? keepPosFrom.left : Math.round((W - cfg.width) / 2),
+            top: keepPosFrom ? keepPosFrom.top : Math.round((H - totalH) / 2),
+            angle: keepPosFrom ? (keepPosFrom.angle || 0) : 0,
+            opacity: keepPosFrom ? (keepPosFrom.opacity ?? 1) : 1,
+            studioTable: JSON.parse(JSON.stringify(cfg)),
+            objectCaching: false,
+          });
+          return group;
+        }
+
+        function replaceActiveTable(nextCfg, targetObj) {
+          const old = targetObj || canvas.getActiveObject();
+          if (!old || !old.studioTable) return null;
+          const idx = canvas.getObjects().indexOf(old);
+          const rebuilt = buildTableGroup(nextCfg, old);
+          canvas.remove(old);
+          if (idx >= 0) canvas.insertAt(rebuilt, idx, false);
+          else canvas.add(rebuilt);
+          canvas.setActiveObject(rebuilt);
+          canvas.requestRenderAll();
+          syncTableInspector();
+          if (typeof captureHistoryState === 'function') captureHistoryState();
+          return rebuilt;
+        }
+
+        // Grade 6x6 na barra superior
+        if (pickerEl) {
+          pickerEl.innerHTML = '';
+          const cells = [];
+          for (let r = 1; r <= 6; r++) {
+            for (let c = 1; c <= 6; c++) {
+              const cell = document.createElement('div');
+              cell.className = 'tbl-grid-cell';
+              cell.dataset.r = String(r);
+              cell.dataset.c = String(c);
+              cell.addEventListener('mouseenter', () => {
+                if (pickerLabel) pickerLabel.textContent = `Inserir tabela (${r} × ${c})`;
+                cells.forEach((el) => {
+                  el.classList.toggle('hi', Number(el.dataset.r) <= r && Number(el.dataset.c) <= c);
+                });
+              });
+              cell.addEventListener('click', () => {
+                tablePopover?.classList.remove('open');
+                const grp = buildTableGroup({
+                  rows: r,
+                  cols: c,
+                  data: defaultTableData(r, c),
+                });
+                canvas.add(grp);
+                canvas.setActiveObject(grp);
+                canvas.requestRenderAll();
+                syncTableInspector();
+                if (typeof captureHistoryState === 'function') captureHistoryState();
+              });
+              cells.push(cell);
+              pickerEl.appendChild(cell);
+            }
+          }
+        }
+
+        document.getElementById('tbTableToggle')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          document.getElementById('shapePopover')?.classList.remove('open');
+          tablePopover?.classList.toggle('open');
+        });
+        document.addEventListener('click', (e) => {
+          if (tablePopover && !tablePopover.contains(e.target) && !e.target.closest('#tbTableWrap')) {
+            tablePopover.classList.remove('open');
+          }
+        });
+
+        function syncTableInspector() {
+          const obj = canvas.getActiveObject();
+          const isTable = Boolean(obj && obj.studioTable);
+          if (tablePropsBox) tablePropsBox.style.display = isTable ? '' : 'none';
+          if (objPropsBox) objPropsBox.style.display = isTable ? 'none' : '';
+          if (!isTable) return;
+
+          const cfg = normalizeTableCfg(obj.studioTable);
+          const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+          setVal('tblHeaderBg', cfg.headerBg);
+          setVal('tblHeaderColor', cfg.headerColor);
+          setVal('tblCellBg', cfg.cellBg);
+          setVal('tblZebraBg', cfg.zebraBg);
+          setVal('tblTextColor', cfg.textColor);
+          setVal('tblBorderColor', cfg.borderColor);
+          setVal('tblFontFamily', cfg.fontFamily);
+          setVal('tblFontSize', cfg.fontSize);
+          setVal('tblTextAlign', cfg.textAlign);
+          const hh = document.getElementById('tblHasHeader');
+          if (hh) hh.checked = Boolean(cfg.hasHeader);
+        }
+
+        const origSyncTbl = syncInspectorFromActive;
+        syncInspectorFromActive = function () {
+          origSyncTbl();
+          syncTableInspector();
+        };
+
+        // Listeners de estilo da tabela na aba Elemento
+        const styleBindings = [
+          ['tblHeaderBg', 'input', 'headerBg'],
+          ['tblHeaderColor', 'input', 'headerColor'],
+          ['tblCellBg', 'input', 'cellBg'],
+          ['tblZebraBg', 'input', 'zebraBg'],
+          ['tblTextColor', 'input', 'textColor'],
+          ['tblBorderColor', 'input', 'borderColor'],
+          ['tblFontFamily', 'change', 'fontFamily'],
+          ['tblFontSize', 'input', 'fontSize'],
+          ['tblTextAlign', 'change', 'textAlign'],
+        ];
+        styleBindings.forEach(([id, ev, prop]) => {
+          document.getElementById(id)?.addEventListener(ev, (e) => {
+            const obj = canvas.getActiveObject();
+            if (!obj || !obj.studioTable) return;
+            const cfg = normalizeTableCfg(obj.studioTable);
+            cfg[prop] = prop === 'fontSize' ? (Number(e.target.value) || 16) : e.target.value;
+            replaceActiveTable(cfg, obj);
+          });
+        });
+
+        document.getElementById('tblHasHeader')?.addEventListener('change', (e) => {
+          const obj = canvas.getActiveObject();
+          if (!obj || !obj.studioTable) return;
+          const cfg = normalizeTableCfg(obj.studioTable);
+          cfg.hasHeader = Boolean(e.target.checked);
+          replaceActiveTable(cfg, obj);
+        });
+
+        function mutateActiveTableDims(deltaR, deltaC) {
+          const obj = canvas.getActiveObject();
+          if (!obj || !obj.studioTable) return;
+          const cfg = normalizeTableCfg(obj.studioTable);
+          cfg.rows = Math.max(1, Math.min(12, cfg.rows + deltaR));
+          cfg.cols = Math.max(1, Math.min(8, cfg.cols + deltaC));
+          replaceActiveTable(cfg, obj);
+        }
+
+        document.getElementById('btnTblAddRow')?.addEventListener('click', () => mutateActiveTableDims(1, 0));
+        document.getElementById('btnTblDelRow')?.addEventListener('click', () => mutateActiveTableDims(-1, 0));
+        document.getElementById('btnTblAddCol')?.addEventListener('click', () => mutateActiveTableDims(0, 1));
+        document.getElementById('btnTblDelCol')?.addEventListener('click', () => mutateActiveTableDims(0, -1));
+
+        document.getElementById('btnTblBringFront')?.addEventListener('click', () => document.getElementById('btnBringFront')?.click());
+        document.getElementById('btnTblSendBack')?.addEventListener('click', () => document.getElementById('btnSendBack')?.click());
+        document.getElementById('btnTblDelObj')?.addEventListener('click', () => document.getElementById('btnDelObj')?.click());
+
+        // Modal Editor de Células
+        function renderModalGrid() {
+          if (!editorGrid || !modalDraft) return;
+          editorGrid.innerHTML = modalDraft.data.map((row, r) => {
+            return '<tr>' + row.map((val, c) => {
+              const safe = String(val ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+              return `<td><textarea data-mr="${r}" data-mc="${c}" rows="1">${safe}</textarea></td>`;
+            }).join('') + '</tr>';
+          }).join('');
+
+          editorGrid.querySelectorAll('textarea').forEach((ta) => {
+            ta.addEventListener('input', () => {
+              const r = Number(ta.dataset.mr);
+              const c = Number(ta.dataset.mc);
+              if (modalDraft?.data?.[r]) modalDraft.data[r][c] = ta.value;
+            });
+          });
+        }
+
+        function openTableModal(targetObj) {
+          const obj = targetObj || canvas.getActiveObject();
+          if (!obj || !obj.studioTable) return;
+          modalTarget = obj;
+          modalDraft = normalizeTableCfg(JSON.parse(JSON.stringify(obj.studioTable)));
+          renderModalGrid();
+          modal?.classList.add('open');
+        }
+
+        function closeTableModal() {
+          modal?.classList.remove('open');
+          modalTarget = null;
+          modalDraft = null;
+        }
+
+        document.getElementById('btnOpenTableEditor')?.addEventListener('click', () => openTableModal());
+        document.getElementById('btnCloseTblModal')?.addEventListener('click', closeTableModal);
+        document.getElementById('btnCancelTblModal')?.addEventListener('click', closeTableModal);
+        document.getElementById('btnApplyTblModal')?.addEventListener('click', () => {
+          if (modalTarget && modalDraft) {
+            replaceActiveTable(modalDraft, modalTarget);
+          }
+          closeTableModal();
+        });
+
+        document.getElementById('btnModalAddRow')?.addEventListener('click', () => {
+          if (!modalDraft) return;
+          modalDraft.rows = Math.min(12, modalDraft.rows + 1);
+          modalDraft = normalizeTableCfg(modalDraft);
+          renderModalGrid();
+        });
+        document.getElementById('btnModalDelRow')?.addEventListener('click', () => {
+          if (!modalDraft || modalDraft.rows <= 1) return;
+          modalDraft.rows -= 1;
+          modalDraft = normalizeTableCfg(modalDraft);
+          renderModalGrid();
+        });
+        document.getElementById('btnModalAddCol')?.addEventListener('click', () => {
+          if (!modalDraft) return;
+          modalDraft.cols = Math.min(8, modalDraft.cols + 1);
+          modalDraft = normalizeTableCfg(modalDraft);
+          renderModalGrid();
+        });
+        document.getElementById('btnModalDelCol')?.addEventListener('click', () => {
+          if (!modalDraft || modalDraft.cols <= 1) return;
+          modalDraft.cols -= 1;
+          modalDraft = normalizeTableCfg(modalDraft);
+          renderModalGrid();
+        });
+
+        // Duplo clique no canvas abre o editor de células da tabela
+        canvas.on('mouse:dblclick', (opt) => {
+          const t = opt?.target;
+          if (t && t.studioTable) {
+            openTableModal(t);
+          }
+        });
+
+        // Ao redimensionar tabela pelos cantos, reconstrói sem esticar a fonte
+        canvas.on('object:modified', (opt) => {
+          const t = opt?.target;
+          if (!t || !t.studioTable) return;
+          const sx = t.scaleX || 1;
+          const sy = t.scaleY || 1;
+          if (Math.abs(sx - 1) > 0.01 || Math.abs(sy - 1) > 0.01) {
+            const cfg = normalizeTableCfg(t.studioTable);
+            cfg.width = Math.max(220, Math.min(1200, Math.round((t.width || cfg.width) * sx)));
+            cfg.rowHeight = Math.max(28, Math.min(140, Math.round(cfg.rowHeight * sy)));
+            replaceActiveTable(cfg, t);
+          }
+        });
+      })();
     })();
   </script>
 </body>

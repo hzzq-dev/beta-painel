@@ -64,6 +64,37 @@ class PlanPptxExporterService
             $activeSlides = $this->buildDefaultSlidesConfig($proposal);
         }
 
+        if ($includePrices && $proposal->products->isNotEmpty()) {
+            $hasSummary = false;
+            foreach ($activeSlides as $sCfg) {
+                if ((string) ($sCfg['type'] ?? '') === 'summary') {
+                    $hasSummary = true;
+                    break;
+                }
+            }
+            if (! $hasSummary) {
+                $summarySlide = [
+                    'uid' => 'summary_auto',
+                    'type' => 'summary',
+                    'enabled' => true,
+                    'vehicle_id' => $primaryVehicle?->id,
+                    'title' => 'INVESTIMENTO CONSOLIDADO',
+                ];
+                $closingIdx = null;
+                foreach ($activeSlides as $idx => $sCfg) {
+                    if ((string) ($sCfg['type'] ?? '') === 'closing') {
+                        $closingIdx = $idx;
+                        break;
+                    }
+                }
+                if ($closingIdx !== null) {
+                    array_splice($activeSlides, $closingIdx, 0, [$summarySlide]);
+                } else {
+                    $activeSlides[] = $summarySlide;
+                }
+            }
+        }
+
         $slideCreated = 0;
         foreach ($activeSlides as $cfg) {
             $type = (string) ($cfg['type'] ?? 'custom');
@@ -672,6 +703,9 @@ class PlanPptxExporterService
         $isFullStudio = (($cfg['type'] ?? '') === 'studio_slide')
             || in_array($layout, ['canvas_16_9', 'full_image'], true);
         if ($isFullStudio) {
+            if ($this->renderStudioEditableSlide($slide, $cfg)) {
+                return;
+            }
             $studioImg = $cfg['preview_image'] ?? ($photos[0] ?? ($cfg['background_image'] ?? null));
             $absStudio = $this->resolvePublicFile($studioImg);
             if ($absStudio) {
@@ -926,6 +960,556 @@ class PlanPptxExporterService
         return null;
     }
 
+    private function renderStudioEditableSlide(Slide $slide, array $cfg): bool
+    {
+        $canvasJson = $cfg['canvas_json'] ?? null;
+        if (is_string($canvasJson) && trim($canvasJson) !== '') {
+            $decoded = json_decode($canvasJson, true);
+            $canvasJson = is_array($decoded) ? $decoded : null;
+        }
+
+        $objects = (is_array($canvasJson) && isset($canvasJson['objects']) && is_array($canvasJson['objects']))
+            ? $canvasJson['objects']
+            : [];
+        $bgPath = $this->resolveStudioImagePath($cfg['background_image'] ?? null);
+
+        // Só usa o modo editável quando há camadas do Estúdio ou fundo próprio definido
+        if ($objects === [] && ! $bgPath) {
+            return false;
+        }
+
+        // 1. Plano de fundo do slide (imagem com recorte 16:9 ou cor sólida)
+        $bgHex = '1E1B4B';
+        if (is_array($canvasJson) && ! empty($canvasJson['background']) && is_string($canvasJson['background'])) {
+            $bgArgb = $this->cssColorToArgb($canvasJson['background'], 1.0);
+            if ($bgArgb) {
+                $bgHex = substr($bgArgb, 2, 6);
+            }
+        }
+
+        if ($bgPath) {
+            $bgReady = $this->cropCoverTo16x9($bgPath);
+            $this->applySlideBackground($slide, $bgHex, $bgReady);
+        } else {
+            $this->applySlideBackground($slide, $bgHex, null);
+        }
+
+        // 2. Renderiza cada objeto do Fabric.js em ordem exata de camadas (1280x720 -> 960x540 = 0.75)
+        $scale = 0.75;
+        foreach ($objects as $obj) {
+            if (! is_array($obj)) {
+                continue;
+            }
+            if (! empty($obj['excludeFromExport']) || (array_key_exists('visible', $obj) && $obj['visible'] === false)) {
+                continue;
+            }
+
+            $type = strtolower((string) ($obj['type'] ?? ''));
+            if (! empty($obj['studioTable']) && is_array($obj['studioTable'])) {
+                $this->renderStudioTableObject($slide, $obj, $scale);
+            } elseif ($type === 'image') {
+                $this->renderStudioImageObject($slide, $obj, $scale);
+            } elseif ($type === 'rect') {
+                $this->renderStudioRectObject($slide, $obj, $scale);
+            } elseif (in_array($type, ['textbox', 'i-text', 'text'], true)) {
+                $this->renderStudioTextObject($slide, $obj, $scale);
+            }
+        }
+
+        return true;
+    }
+
+    private function renderStudioTableObject(Slide $slide, array $obj, float $scale): void
+    {
+        $tbl = $obj['studioTable'] ?? null;
+        if (! is_array($tbl)) {
+            return;
+        }
+
+        $data = is_array($tbl['data'] ?? null) ? $tbl['data'] : [];
+        $rows = max(1, (int) ($tbl['rows'] ?? count($data)));
+        $cols = max(1, (int) ($tbl['cols'] ?? (is_array($data[0] ?? null) ? count($data[0]) : 1)));
+
+        $sx = abs((float) ($obj['scaleX'] ?? 1.0));
+        $sy = abs((float) ($obj['scaleY'] ?? 1.0));
+        $rawW = max(60.0, (float) ($obj['width'] ?? ($tbl['width'] ?? 760)) * $sx);
+        $rawH = max(40.0, (float) ($obj['height'] ?? ($tbl['height'] ?? ($rows * 48))) * $sy);
+        $rawLeft = (float) ($obj['left'] ?? 80);
+        $rawTop = (float) ($obj['top'] ?? 140);
+
+        if (($obj['originX'] ?? 'left') === 'center') {
+            $rawLeft -= $rawW / 2;
+        }
+        if (($obj['originY'] ?? 'top') === 'center') {
+            $rawTop -= $rawH / 2;
+        }
+
+        $x = (int) round($rawLeft * $scale);
+        $y = (int) round($rawTop * $scale);
+        $w = max(60, (int) round($rawW * $scale));
+        $h = max(36, (int) round($rawH * $scale));
+
+        $opacity = isset($obj['opacity']) ? max(0.0, min(1.0, (float) $obj['opacity'])) : 1.0;
+        $hasHeader = array_key_exists('hasHeader', $tbl) ? (bool) $tbl['hasHeader'] : true;
+
+        $headerBgArgb = $this->cssColorToArgb((string) ($tbl['headerBg'] ?? '#5B117A'), $opacity) ?: 'FF5B117A';
+        $headerTxtArgb = $this->cssColorToArgb((string) ($tbl['headerColor'] ?? '#FFFFFF'), $opacity) ?: 'FFFFFFFF';
+        $cellBgArgb = $this->cssColorToArgb((string) ($tbl['cellBg'] ?? '#FFFFFF'), $opacity) ?: 'FFFFFFFF';
+        $zebraBgArgb = $this->cssColorToArgb((string) ($tbl['zebraBg'] ?? '#F3F4F6'), $opacity) ?: 'FFF3F4F6';
+        $textArgb = $this->cssColorToArgb((string) ($tbl['textColor'] ?? '#1F2937'), $opacity) ?: 'FF1F2937';
+        $borderArgb = $this->cssColorToArgb((string) ($tbl['borderColor'] ?? '#CBD5E1'), $opacity) ?: 'FFCBD5E1';
+        $borderWidth = max(0, (int) round((float) ($tbl['borderWidth'] ?? 1)));
+
+        $fontFamily = $this->normalizeStudioFontFamily((string) ($tbl['fontFamily'] ?? 'Montserrat'));
+        $fontSizePt = max(8, (int) round(((float) ($tbl['fontSize'] ?? 16)) * $scale));
+
+        $hAlign = match (strtolower((string) ($tbl['textAlign'] ?? 'left'))) {
+            'center' => Alignment::HORIZONTAL_CENTER,
+            'right' => Alignment::HORIZONTAL_RIGHT,
+            'justify' => Alignment::HORIZONTAL_JUSTIFY,
+            default => Alignment::HORIZONTAL_LEFT,
+        };
+
+        $tableShape = $slide->createTableShape($cols);
+        $tableShape->setWidth($w);
+        $tableShape->setHeight($h);
+        $tableShape->setOffsetX($x);
+        $tableShape->setOffsetY($y);
+
+        $colW = max(24, (int) floor($w / $cols));
+        $rowHeights = is_array($tbl['rowHeights'] ?? null) ? $tbl['rowHeights'] : [];
+        $defaultRowH = max(22, (int) round($h / $rows));
+
+        for ($r = 0; $r < $rows; $r++) {
+            $row = $tableShape->createRow();
+            $rh = isset($rowHeights[$r]) ? max(20, (int) round(((float) $rowHeights[$r]) * $sy * $scale)) : $defaultRowH;
+            $row->setHeight($rh);
+
+            $isHeader = $hasHeader && $r === 0;
+            $bgArgb = $isHeader ? $headerBgArgb : (($r % 2 === 0) ? $zebraBgArgb : $cellBgArgb);
+            $fgArgb = $isHeader ? $headerTxtArgb : $textArgb;
+
+            for ($c = 0; $c < $cols; $c++) {
+                $cell = $row->nextCell();
+                $cell->setWidth($c === $cols - 1 ? max(24, $w - ($colW * ($cols - 1))) : $colW);
+                $cell->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color($bgArgb));
+
+                $borders = $cell->getBorders();
+                foreach ([$borders->getTop(), $borders->getBottom(), $borders->getLeft(), $borders->getRight()] as $side) {
+                    if ($borderWidth > 0) {
+                        $side->setLineStyle(Border::LINE_SINGLE)
+                            ->setLineWidth($borderWidth)
+                            ->setColor(new Color($borderArgb));
+                    } else {
+                        $side->setLineStyle(Border::LINE_NONE);
+                    }
+                }
+
+                $rawCell = (string) ($data[$r][$c] ?? '');
+                $lines = preg_split("/\r\n|\r|\n/", $rawCell) ?: [''];
+
+                foreach ($lines as $li => $lineText) {
+                    $p = $li === 0 ? $cell->getActiveParagraph() : $cell->createParagraph();
+                    $p->getAlignment()
+                        ->setHorizontal($hAlign)
+                        ->setVertical(Alignment::VERTICAL_CENTER);
+                    $run = $p->createTextRun($lineText);
+                    $run->getFont()
+                        ->setName($fontFamily)
+                        ->setBold($isHeader)
+                        ->setSize($fontSizePt)
+                        ->setColor(new Color($fgArgb));
+                }
+            }
+        }
+    }
+
+    private function studioObjectBox(array $obj): array
+    {
+        $sx = (float) ($obj['scaleX'] ?? 1);
+        $sy = (float) ($obj['scaleY'] ?? 1);
+        $w = max(1.0, (float) ($obj['width'] ?? 0) * abs($sx));
+        $h = max(1.0, (float) ($obj['height'] ?? 0) * abs($sy));
+        $left = (float) ($obj['left'] ?? 0);
+        $top = (float) ($obj['top'] ?? 0);
+
+        $originX = strtolower((string) ($obj['originX'] ?? 'left'));
+        $originY = strtolower((string) ($obj['originY'] ?? 'top'));
+
+        if ($originX === 'center') {
+            $left -= $w / 2;
+        } elseif ($originX === 'right') {
+            $left -= $w;
+        }
+
+        if ($originY === 'center') {
+            $top -= $h / 2;
+        } elseif ($originY === 'bottom') {
+            $top -= $h;
+        }
+
+        return [$left, $top, $w, $h];
+    }
+
+    private function renderStudioImageObject(Slide $slide, array $obj, float $scale): void
+    {
+        $absPath = $this->resolveStudioImagePath($obj['src'] ?? null);
+        if (! $absPath) {
+            return;
+        }
+        $safe = $this->ensurePptxSafeImage($absPath);
+        if (! $safe) {
+            return;
+        }
+
+        [$left, $top, $w, $h] = $this->studioObjectBox($obj);
+        $px = (int) round($left * $scale);
+        $py = (int) round($top * $scale);
+        $pw = max(4, (int) round($w * $scale));
+        $ph = max(4, (int) round($h * $scale));
+
+        $shape = new DrawingFile();
+        $shape->setName(basename($safe));
+        $shape->setPath($safe);
+        if (method_exists($shape, 'setResizeProportional')) {
+            $shape->setResizeProportional(false);
+        }
+        $shape->setWidth($pw)->setHeight($ph)->setOffsetX($px)->setOffsetY($py);
+
+        $angle = (float) ($obj['angle'] ?? 0);
+        if (abs($angle) > 0.1 && method_exists($shape, 'setRotation')) {
+            $shape->setRotation((int) round($angle));
+        }
+
+        $slide->addShape($shape);
+    }
+
+    private function renderStudioRectObject(Slide $slide, array $obj, float $scale): void
+    {
+        [$left, $top, $w, $h] = $this->studioObjectBox($obj);
+        $opacity = isset($obj['opacity']) ? (float) $obj['opacity'] : 1.0;
+
+        $shape = $slide->createRichTextShape();
+        $shape->setOffsetX((int) round($left * $scale))
+            ->setOffsetY((int) round($top * $scale))
+            ->setWidth(max(2, (int) round($w * $scale)))
+            ->setHeight(max(2, (int) round($h * $scale)));
+
+        $fillArgb = $this->cssColorToArgb(is_string($obj['fill'] ?? null) ? $obj['fill'] : null, $opacity);
+        if ($fillArgb) {
+            $shape->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color($fillArgb));
+        } else {
+            $shape->getFill()->setFillType(Fill::FILL_NONE);
+        }
+
+        $strokeW = (float) ($obj['strokeWidth'] ?? 0);
+        $strokeArgb = $this->cssColorToArgb(is_string($obj['stroke'] ?? null) ? $obj['stroke'] : null, $opacity);
+        if ($strokeW > 0 && $strokeArgb) {
+            $shape->getBorder()
+                ->setLineStyle(Border::LINE_SINGLE)
+                ->setLineWidth(max(1, (int) round($strokeW * $scale)))
+                ->setColor(new Color($strokeArgb));
+        }
+
+        $angle = (float) ($obj['angle'] ?? 0);
+        if (abs($angle) > 0.1 && method_exists($shape, 'setRotation')) {
+            $shape->setRotation((int) round($angle));
+        }
+    }
+
+    private function renderStudioTextObject(Slide $slide, array $obj, float $scale): void
+    {
+        $text = (string) ($obj['text'] ?? '');
+        if ($text === '') {
+            return;
+        }
+
+        [$left, $top, $w, $h] = $this->studioObjectBox($obj);
+        $type = strtolower((string) ($obj['type'] ?? 'textbox'));
+        $opacity = isset($obj['opacity']) ? (float) $obj['opacity'] : 1.0;
+
+        // Pequena folga para diferenças mínimas de métrica entre Chrome e PowerPoint
+        $extraW = $type === 'textbox' ? 6 : 16;
+        $px = (int) round($left * $scale);
+        $py = (int) round($top * $scale);
+        $pw = max(24, (int) round($w * $scale) + $extraW);
+        $ph = max(20, (int) round($h * $scale) + 14);
+
+        $shape = $slide->createRichTextShape();
+        $shape->setOffsetX($px)->setOffsetY($py)->setWidth($pw)->setHeight($ph);
+        $shape->setInsetLeft(0)->setInsetRight(0)->setInsetTop(0)->setInsetBottom(0);
+        if (method_exists($shape, 'setAutoFit')) {
+            $autoFit = defined('\PhpOffice\PhpPresentation\Shape\RichText::AUTOFIT_DEFAULT')
+                ? \PhpOffice\PhpPresentation\Shape\RichText::AUTOFIT_DEFAULT
+                : 'noAutofit';
+            $shape->setAutoFit($autoFit);
+        }
+
+        $bgColorRaw = $obj['backgroundColor'] ?? ($obj['textBackgroundColor'] ?? null);
+        $bgArgb = $this->cssColorToArgb(is_string($bgColorRaw) ? $bgColorRaw : null, $opacity);
+        if ($bgArgb) {
+            $shape->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color($bgArgb));
+        } else {
+            $shape->getFill()->setFillType(Fill::FILL_NONE);
+        }
+
+        $baseFont = $this->normalizeStudioFontFamily((string) ($obj['fontFamily'] ?? 'Montserrat'));
+        $sy = abs((float) ($obj['scaleY'] ?? 1));
+        $baseSizePt = max(6, (int) round(((float) ($obj['fontSize'] ?? 24)) * $sy * 0.5625));
+        $baseBold = $this->isBoldWeight($obj['fontWeight'] ?? 'normal');
+        $baseItalic = in_array(strtolower((string) ($obj['fontStyle'] ?? 'normal')), ['italic', 'oblique'], true);
+        $baseUnderline = ! empty($obj['underline']);
+        $baseStrike = ! empty($obj['linethrough']);
+        $baseColor = $this->cssColorToArgb(is_string($obj['fill'] ?? null) ? $obj['fill'] : '#FFFFFF', $opacity) ?? 'FFFFFFFF';
+
+        $alignMap = [
+            'center' => Alignment::HORIZONTAL_CENTER,
+            'right' => Alignment::HORIZONTAL_RIGHT,
+            'justify' => Alignment::HORIZONTAL_JUSTIFY,
+            'justify-left' => Alignment::HORIZONTAL_JUSTIFY,
+            'justify-center' => Alignment::HORIZONTAL_JUSTIFY,
+            'justify-right' => Alignment::HORIZONTAL_JUSTIFY,
+        ];
+        $hAlign = $alignMap[strtolower((string) ($obj['textAlign'] ?? 'left'))] ?? Alignment::HORIZONTAL_LEFT;
+        $lineHeight = (float) ($obj['lineHeight'] ?? 1.16);
+        $styles = (isset($obj['styles']) && is_array($obj['styles'])) ? $obj['styles'] : [];
+
+        $lines = preg_split("/\r\n|\r|\n/", $text) ?: [''];
+        foreach ($lines as $lineIdx => $line) {
+            $p = $lineIdx === 0 ? $shape->getActiveParagraph() : $shape->createParagraph();
+            $p->getAlignment()->setHorizontal($hAlign)->setVertical(Alignment::VERTICAL_TOP);
+            if ($lineHeight > 0.5 && abs($lineHeight - 1.16) > 0.08 && method_exists($p, 'setLineSpacing')) {
+                $p->setLineSpacing((int) round($lineHeight * 100));
+            }
+
+            $lineStyles = $styles[$lineIdx] ?? ($styles[(string) $lineIdx] ?? null);
+            if ($line === '' || ! is_array($lineStyles) || $lineStyles === []) {
+                $run = $p->createTextRun($line === '' ? ' ' : $line);
+                $f = $run->getFont();
+                $f->setName($baseFont)
+                    ->setSize($baseSizePt)
+                    ->setBold($baseBold)
+                    ->setItalic($baseItalic)
+                    ->setColor(new Color($baseColor));
+                if ($baseUnderline && method_exists($f, 'setUnderline')) {
+                    $f->setUnderline(\PhpOffice\PhpPresentation\Style\Font::UNDERLINE_SINGLE);
+                }
+                if ($baseStrike && method_exists($f, 'setStrikethrough')) {
+                    $f->setStrikethrough(true);
+                }
+                continue;
+            }
+
+            $chars = preg_split('//u', $line, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $segments = [];
+            foreach ($chars as $cIdx => $ch) {
+                $cs = $lineStyles[$cIdx] ?? ($lineStyles[(string) $cIdx] ?? []);
+                if (! is_array($cs)) {
+                    $cs = [];
+                }
+                $segStyle = [
+                    'font' => isset($cs['fontFamily']) ? $this->normalizeStudioFontFamily((string) $cs['fontFamily']) : $baseFont,
+                    'size' => isset($cs['fontSize']) ? max(6, (int) round(((float) $cs['fontSize']) * $sy * 0.5625)) : $baseSizePt,
+                    'bold' => array_key_exists('fontWeight', $cs) ? $this->isBoldWeight($cs['fontWeight']) : $baseBold,
+                    'italic' => array_key_exists('fontStyle', $cs) ? in_array(strtolower((string) $cs['fontStyle']), ['italic', 'oblique'], true) : $baseItalic,
+                    'underline' => array_key_exists('underline', $cs) ? (bool) $cs['underline'] : $baseUnderline,
+                    'strike' => array_key_exists('linethrough', $cs) ? (bool) $cs['linethrough'] : $baseStrike,
+                    'color' => isset($cs['fill']) && is_string($cs['fill'])
+                        ? ($this->cssColorToArgb($cs['fill'], $opacity) ?? $baseColor)
+                        : $baseColor,
+                ];
+                $sig = json_encode($segStyle);
+                $lastIdx = count($segments) - 1;
+                if ($lastIdx >= 0 && $segments[$lastIdx]['sig'] === $sig) {
+                    $segments[$lastIdx]['text'] .= $ch;
+                } else {
+                    $segments[] = ['sig' => $sig, 'style' => $segStyle, 'text' => $ch];
+                }
+            }
+
+            foreach ($segments as $seg) {
+                $st = $seg['style'];
+                $run = $p->createTextRun($seg['text']);
+                $f = $run->getFont();
+                $f->setName($st['font'])
+                    ->setSize($st['size'])
+                    ->setBold($st['bold'])
+                    ->setItalic($st['italic'])
+                    ->setColor(new Color($st['color']));
+                if ($st['underline'] && method_exists($f, 'setUnderline')) {
+                    $f->setUnderline(\PhpOffice\PhpPresentation\Style\Font::UNDERLINE_SINGLE);
+                }
+                if ($st['strike'] && method_exists($f, 'setStrikethrough')) {
+                    $f->setStrikethrough(true);
+                }
+            }
+        }
+
+        $angle = (float) ($obj['angle'] ?? 0);
+        if (abs($angle) > 0.1 && method_exists($shape, 'setRotation')) {
+            $shape->setRotation((int) round($angle));
+        }
+    }
+
+    private function normalizeStudioFontFamily(string $raw): string
+    {
+        $first = trim(explode(',', $raw)[0] ?? 'Montserrat');
+        $first = trim($first, " \t\n\r\0\x0B\"'");
+        return $first !== '' ? $first : 'Montserrat';
+    }
+
+    private function isBoldWeight(mixed $weight): bool
+    {
+        if (is_numeric($weight)) {
+            return (int) $weight >= 600;
+        }
+        $w = strtolower(trim((string) $weight));
+        return in_array($w, ['bold', 'bolder', 'semibold', 'extrabold'], true);
+    }
+
+    private function resolveStudioImagePath(?string $src): ?string
+    {
+        if (blank($src)) {
+            return null;
+        }
+        $src = trim((string) $src);
+
+        // Suporte a imagens embutidas em base64 (data URL)
+        if (preg_match('#^data:image/([a-zA-Z0-9+.-]+);base64,(.+)$#s', $src, $m)) {
+            $bin = base64_decode($m[2], true);
+            if ($bin === false) {
+                return null;
+            }
+            $ext = strtolower($m[1]);
+            if ($ext === 'jpeg') {
+                $ext = 'jpg';
+            }
+            if (! in_array($ext, ['png', 'jpg', 'gif', 'webp'], true)) {
+                $ext = 'png';
+            }
+            $tmp = tempnam(sys_get_temp_dir(), 'ppt_b64_') . '.' . $ext;
+            file_put_contents($tmp, $bin);
+            $this->tempFiles[] = $tmp;
+            return $tmp;
+        }
+
+        // Extrai caminho relativo se vier como URL completa (ex.: https://.../storage/planning/...)
+        if (preg_match('#^https?://#i', $src)) {
+            $urlPath = (string) (parse_url($src, PHP_URL_PATH) ?: '');
+            $src = rawurldecode($urlPath);
+        }
+
+        $clean = ltrim($src, '/');
+        if (str_starts_with($clean, 'storage/')) {
+            $clean = substr($clean, 8);
+        }
+
+        return $this->resolvePublicFile($clean) ?? $this->resolvePublicFile($src);
+    }
+
+    private function cropCoverTo16x9(string $absPath): string
+    {
+        $safe = $this->ensurePptxSafeImage($absPath);
+        if (! $safe || ! function_exists('imagecreatetruecolor')) {
+            return $absPath;
+        }
+        $info = @getimagesize($safe);
+        if (! $info || empty($info[0]) || empty($info[1])) {
+            return $safe;
+        }
+
+        $srcW = (int) $info[0];
+        $srcH = (int) $info[1];
+        $ratio = $srcW / $srcH;
+        $targetRatio = 16.0 / 9.0;
+
+        // Se já está em 16:9 (tolerância de 3%), usa o arquivo original sem reencodar
+        if (abs($ratio - $targetRatio) / $targetRatio < 0.03) {
+            return $safe;
+        }
+
+        $mime = $info['mime'] ?? '';
+        $srcIm = match ($mime) {
+            'image/jpeg' => @imagecreatefromjpeg($safe),
+            'image/png' => @imagecreatefrompng($safe),
+            'image/gif' => @imagecreatefromgif($safe),
+            default => false,
+        };
+        if (! $srcIm) {
+            return $safe;
+        }
+
+        if ($ratio > $targetRatio) {
+            $cropH = $srcH;
+            $cropW = (int) round($srcH * $targetRatio);
+            $cropX = (int) floor(($srcW - $cropW) / 2);
+            $cropY = 0;
+        } else {
+            $cropW = $srcW;
+            $cropH = (int) round($srcW / $targetRatio);
+            $cropX = 0;
+            $cropY = (int) floor(($srcH - $cropH) / 2);
+        }
+
+        $dstW = min(1920, max(1280, $cropW));
+        $dstH = (int) round($dstW * 9 / 16);
+        $dstIm = imagecreatetruecolor($dstW, $dstH);
+        imagealphablending($dstIm, false);
+        imagesavealpha($dstIm, true);
+        imagecopyresampled($dstIm, $srcIm, 0, 0, $cropX, $cropY, $dstW, $dstH, $cropW, $cropH);
+
+        $tmp = tempnam(sys_get_temp_dir(), 'ppt_bg_') . '.jpg';
+        imagejpeg($dstIm, $tmp, 92);
+        imagedestroy($srcIm);
+        imagedestroy($dstIm);
+        $this->tempFiles[] = $tmp;
+        return $tmp;
+    }
+
+    private function cssColorToArgb(?string $color, float $objOpacity = 1.0): ?string
+    {
+        if ($color === null) {
+            return null;
+        }
+        $c = strtolower(trim($color));
+        if ($c === '' || $c === 'transparent' || $c === 'none') {
+            return null;
+        }
+        $named = ['white' => '#ffffff', 'black' => '#000000'];
+        if (isset($named[$c])) {
+            $c = $named[$c];
+        }
+
+        $alpha = max(0.0, min(1.0, $objOpacity));
+        $hex = null;
+
+        if (preg_match('/^#([0-9a-f]{3})$/i', $c, $m)) {
+            $hex = $m[1][0] . $m[1][0] . $m[1][1] . $m[1][1] . $m[1][2] . $m[1][2];
+        } elseif (preg_match('/^#([0-9a-f]{6})$/i', $c, $m)) {
+            $hex = $m[1];
+        } elseif (preg_match('/^#([0-9a-f]{8})$/i', $c, $m)) {
+            $hex = substr($m[1], 0, 6);
+            $alpha *= hexdec(substr($m[1], 6, 2)) / 255.0;
+        } elseif (preg_match('/^rgba?\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)(?:\s*,\s*([0-9.]+))?\s*\)$/i', $c, $m)) {
+            $r = max(0, min(255, (int) round((float) $m[1])));
+            $g = max(0, min(255, (int) round((float) $m[2])));
+            $b = max(0, min(255, (int) round((float) $m[3])));
+            $hex = sprintf('%02X%02X%02X', $r, $g, $b);
+            if (isset($m[4]) && $m[4] !== '') {
+                $alpha *= max(0.0, min(1.0, (float) $m[4]));
+            }
+        }
+
+        if (! $hex) {
+            return null;
+        }
+        $aByte = (int) round(max(0.0, min(1.0, $alpha)) * 255);
+        if ($aByte <= 0) {
+            return null;
+        }
+
+        return sprintf('%02X%s', $aByte, strtoupper($hex));
+    }
     private function cleanHex(string $hex): string
     {
         $h = strtoupper(ltrim(trim($hex), '#'));
