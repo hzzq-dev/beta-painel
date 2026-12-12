@@ -451,10 +451,10 @@ class PortalPlanningController extends Controller
 
         $product = \App\Models\PlanProduct::findOrFail($data['plan_product_id']);
         $savedSlides = [];
-        $refImages = [];
 
         foreach ($data['slides'] as $idx => $s) {
-            $imgPath = $s['background_image'] ?? null;
+            $bgPath = $s['background_image'] ?? null;
+            $previewPath = null;
 
             if (! empty($s['image_data_url']) && preg_match('/^data:image\/(png|jpeg|jpg|webp);base64,/i', $s['image_data_url'], $m)) {
                 $ext = strtolower($m[1]) === 'jpeg' ? 'jpg' : strtolower($m[1]);
@@ -462,12 +462,8 @@ class PortalPlanningController extends Controller
                 if ($raw !== false && strlen($raw) > 20) {
                     $fileName = 'plan-ready-slides/plan-' . $product->id . '-s' . ($idx + 1) . '-' . uniqid() . '.' . $ext;
                     \Illuminate\Support\Facades\Storage::disk('public')->put($fileName, $raw);
-                    $imgPath = $fileName;
+                    $previewPath = $fileName;
                 }
-            }
-
-            if ($imgPath) {
-                $refImages[] = $imgPath;
             }
 
             $canvasJson = $s['canvas_json'] ?? null;
@@ -485,24 +481,21 @@ class PortalPlanningController extends Controller
                 'title' => $s['title'] ?? ('Lâmina ' . ($idx + 1)),
                 'subtitle' => $s['subtitle'] ?? '',
                 'body' => $s['body'] ?? '',
-                'background_image' => $imgPath,
-                'photos' => $imgPath ? [$imgPath] : [],
+                'background_image' => $bgPath,
+                'preview_image' => $previewPath ?? $bgPath,
+                'photos' => ($previewPath ?? $bgPath) ? [($previewPath ?? $bgPath)] : [],
                 'canvas_json' => $canvasJson,
                 'text_boxes' => [],
             ];
         }
 
         $product->ready_slides = $savedSlides;
-        if (! empty($refImages)) {
-            $product->reference_images = array_values(array_unique(array_merge($refImages, $product->reference_images ?? [])));
-        }
         $product->save();
 
         return response()->json([
             'ok' => true,
             'plan_product_id' => $product->id,
             'ready_slides' => $product->ready_slides,
-            'reference_images' => $product->reference_images,
         ]);
     }
 }

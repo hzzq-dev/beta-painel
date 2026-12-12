@@ -16,9 +16,13 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Actions;
 
 class PlanProductForm
 {
@@ -121,6 +125,8 @@ class PlanProductForm
                                         ->numeric()
                                         ->default(22)
                                         ->minValue(0)
+                                        ->live(onBlur: true)
+                                        ->afterStateUpdated(fn (\Filament\Schemas\Components\Utilities\Get $get, \Filament\Schemas\Components\Utilities\Set $set) => self::recalculateTablePriceFromItems($get, $set))
                                         ->required(),
                                     TextInput::make('unit_label')
                                         ->label('Unidade')
@@ -142,10 +148,14 @@ class PlanProductForm
                                         ->numeric()
                                         ->prefix('R$')
                                         ->default(0)
+                                        ->live(onBlur: true)
+                                        ->afterStateUpdated(fn (\Filament\Schemas\Components\Utilities\Get $get, \Filament\Schemas\Components\Utilities\Set $set) => self::recalculateTablePriceFromItems($get, $set))
                                         ->columnSpan(2),
                                     Toggle::make('is_optional')
                                         ->label('Item Opcional')
                                         ->default(false)
+                                        ->live()
+                                        ->afterStateUpdated(fn (\Filament\Schemas\Components\Utilities\Get $get, \Filament\Schemas\Components\Utilities\Set $set) => self::recalculateTablePriceFromItems($get, $set))
                                         ->inline(false),
                                 ]),
                         ]),
@@ -232,90 +242,139 @@ class PlanProductForm
                                 ->columnSpanFull(),
                         ]),
 
-                    Tab::make('4. Visual & Mockups (.pptx)')
+                    Tab::make('4. Visual & Mockups')
                         ->icon('heroicon-o-photo')
                         ->columns(2)
                         ->schema([
-                            FileUpload::make('pptx_source_import')
-                                ->label('Importar Slides de um Arquivo .PPTX (Opcional)')
-                                ->helperText('Ao selecionar um .pptx, extrai textos e imagens dos slides para preencher a apresentação editorial e as fotos de referência.')
-                                ->acceptedFileTypes([
-                                    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-                                    'application/zip',
-                                    '.pptx',
-                                ])
-                                ->storeFiles(false)
-                                ->live()
-                                ->afterStateUpdated(function ($state, Set $set, Get $get): void {
-                                    $file = is_array($state) ? reset($state) : $state;
-                                    if (! $file instanceof UploadedFile) {
-                                        return;
-                                    }
-                                    $vehId = $get('vehicle_id') ? (int) $get('vehicle_id') : null;
-                                    $slides = app(\App\Services\Planning\PlanPptxImporterService::class)
-                                        ->importFromUploadedFile($file, $vehId);
-                                    if ($slides === []) {
-                                        return;
-                                    }
+                            Actions::make([
+                                Action::make('open_studio')
+                                    ->label('Abrir no Estúdio')
+                                    ->icon('heroicon-o-arrow-top-right-on-square')
+                                    ->color('primary')
+                                    ->url(fn (?PlanProduct $record): string => $record
+                                        ? route('portal.planning.studio', $record)
+                                        : route('portal.planning.studio'))
+                                    ->openUrlInNewTab(),
+                                Action::make('pull_from_studio')
+                                    ->label('Buscar do Estúdio')
+                                    ->icon('heroicon-o-arrow-down-tray')
+                                    ->color('gray')
+                                    ->visible(fn (?PlanProduct $record): bool => (bool) $record)
+                                    ->action(function (?PlanProduct $record, Set $set, Get $get): void {
+                                        if (! $record) {
+                                            return;
+                                        }
 
-                                    $currentSynopsis = trim((string) ($get('editorial_synopsis') ?? ''));
-                                    if ($currentSynopsis === '') {
-                                        $chunks = [];
-                                        foreach (array_slice($slides, 0, 5) as $sl) {
-                                            $part = trim(implode("\n", array_filter([
-                                                $sl['title'] ?? '',
-                                                $sl['subtitle'] ?? '',
-                                                $sl['body'] ?? '',
-                                            ])));
-                                            if ($part !== '') {
-                                                $chunks[] = $part;
+                                        $slides = is_array($record->ready_slides) ? $record->ready_slides : [];
+                                        if ($slides === []) {
+                                            Notification::make()
+                                                ->title('Nenhum slide salvo no Estúdio para este produto')
+                                                ->body('Use "Abrir no Estúdio" para montar e salvar as lâminas primeiro.')
+                                                ->warning()
+                                                ->send();
+                                            return;
+                                        }
+
+                                        $currentSynopsis = trim((string) ($get('editorial_synopsis') ?? ''));
+                                        $filledSynopsis = false;
+                                        if ($currentSynopsis === '') {
+                                            $chunks = [];
+                                            foreach (array_slice($slides, 0, 5) as $sl) {
+                                                $part = trim(implode("\n", array_filter([
+                                                    $sl['title'] ?? '',
+                                                    $sl['subtitle'] ?? '',
+                                                    $sl['body'] ?? '',
+                                                ])));
+                                                if ($part !== '') {
+                                                    $chunks[] = $part;
+                                                }
+                                            }
+                                            if ($chunks !== []) {
+                                                $set('editorial_synopsis', mb_substr(implode("\n\n", $chunks), 0, 2000));
+                                                $filledSynopsis = true;
                                             }
                                         }
-                                        if ($chunks !== []) {
-                                            $set('editorial_synopsis', mb_substr(implode("\n\n", $chunks), 0, 2000));
-                                        }
-                                    }
 
-                                    $existingRefs = is_array($get('reference_images')) ? $get('reference_images') : [];
-                                    $extractedPhotos = [];
-                                    foreach ($slides as $sl) {
-                                        foreach ((array) ($sl['photos'] ?? []) as $ph) {
-                                            if (is_string($ph) && $ph !== '' && ! in_array($ph, $extractedPhotos, true)) {
-                                                $extractedPhotos[] = $ph;
-                                            }
-                                        }
-                                    }
-                                    if ($extractedPhotos !== []) {
-                                        $set('reference_images', array_values(array_unique(array_merge($existingRefs, $extractedPhotos))));
-                                    }
-                                })
+                                        Notification::make()
+                                            ->title('Sinopse sincronizada do Estúdio')
+                                            ->body(count($slides) . ' lâmina(s) encontrada(s) no Estúdio' . ($filledSynopsis ? ' e sinopse editorial preenchida.' : ' (sinopse já preenchida).'))
+                                            ->success()
+                                            ->send();
+                                    }),
+                            ])->columnSpanFull(),
+                            View::make('filament.plan-products.studio-slides-preview')
+                                ->visible(fn (?PlanProduct $record): bool => (bool) $record)
                                 ->columnSpanFull(),
-                            FileUpload::make('reference_images')
-                                ->label('Fotos de Referência / Mockups de Aplicação (Gera slide visual quando preenchido)')
-                                ->image()
-                                ->multiple()
-                                ->reorderable()
-                                ->disk('public')
-                                ->directory('planning/product-mockups')
-                                ->visibility('public')
-                                ->imagePreviewHeight('110')
-                                ->columnSpanFull(),
-                            FileUpload::make('pptx_bg_image_path')
-                                ->label('Fundo Específico deste Projeto (Opcional — sobrescreve o fundo do Veículo)')
-                                ->image()
-                                ->disk('public')
-                                ->directory('planning/product-backgrounds')
-                                ->visibility('public')
-                                ->imagePreviewHeight('90'),
-                            Select::make('pptx_dark_theme')
-                                ->label('Tema Visual Específico')
-                                ->placeholder('Usar padrão do Veículo')
-                                ->options([
-                                    1 => 'Tema Escuro (Texto Branco)',
-                                    0 => 'Tema Claro (Texto Escuro)',
-                                ]),
                         ]),
                 ]),
         ]);
+    }
+
+    private static function recalculateTablePriceFromItems(\Filament\Schemas\Components\Utilities\Get $get, \Filament\Schemas\Components\Utilities\Set $set): void
+    {
+        $items = null;
+        $pricePath = 'base_table_price';
+
+        foreach (['../../', '../../../', '../../../../', ''] as $prefix) {
+            $candidate = $get($prefix . 'items');
+            if (is_array($candidate)) {
+                $items = $candidate;
+                $pricePath = $prefix . 'base_table_price';
+                break;
+            }
+        }
+
+        if (! is_array($items)) {
+            $current = $get($pricePath);
+            if ($current === null || trim((string) $current) === '') {
+                $set($pricePath, '0.00');
+            }
+            return;
+        }
+
+        $total = 0.0;
+        $hasAnyUnitValue = false;
+
+        foreach ($items as $item) {
+            if (! is_array($item) || ! empty($item['is_optional'])) {
+                continue;
+            }
+
+            $qty = (float) ($item['quantity'] ?? 0);
+            $rawUnit = $item['unit_value'] ?? 0;
+
+            if (is_string($rawUnit)) {
+                $clean = preg_replace('/[^\d,\.-]/', '', trim($rawUnit)) ?? '0';
+                if (str_contains($clean, ',') && str_contains($clean, '.')) {
+                    $clean = str_replace('.', '', $clean);
+                    $clean = str_replace(',', '.', $clean);
+                } elseif (str_contains($clean, ',')) {
+                    $clean = str_replace(',', '.', $clean);
+                } elseif (preg_match('/^\d{1,3}(\.\d{3})+$/', $clean)) {
+                    $clean = str_replace('.', '', $clean);
+                }
+                $unit = (float) $clean;
+            } else {
+                $unit = (float) $rawUnit;
+            }
+
+            if ($unit > 0) {
+                $hasAnyUnitValue = true;
+            }
+
+            if ($qty > 0 && $unit > 0) {
+                $total += $qty * $unit;
+            }
+        }
+
+        if (! $hasAnyUnitValue) {
+            $current = $get($pricePath);
+            if ($current === null || trim((string) $current) === '') {
+                $set($pricePath, '0.00');
+            }
+            return;
+        }
+
+        $set($pricePath, number_format(round($total, 2), 2, '.', ''));
     }
 }

@@ -280,6 +280,7 @@
           <option value="">+ Nova Proposta Comercial</option>
         </select>
         <button type="button" id="btnNewProposal" class="btn-p btn-outline">+ Nova</button>
+          <button type="button" id="btnToggleProposalsList" class="btn-p btn-blue">Lista de Propostas <span id="proposalsListCountBadge" style="background:rgba(255,255,255,.22);padding:1px 6px;border-radius:99px;font-size:11px;margin-left:4px;">0</span></button>
         <button type="button" id="btnDeleteProposal" class="btn-p btn-danger" style="display:none;">Excluir</button>
       </div>
 
@@ -297,7 +298,85 @@
       </div>
     </div>
 
-    <div id="planningReviewBanner" class="p-card" style="display:none;"></div>
+          <style>
+        .plan-shell.is-list-mode .plan-grid,
+        .plan-shell.is-list-mode #planningReviewBanner,
+        .plan-shell.is-list-mode #convertedPisBanner { display: none !important; }
+        .plan-shell.is-list-mode #proposalsListView { display: block !important; }
+        .pl-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .pl-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 10px 10px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; white-space: nowrap; }
+        .pl-table td { padding: 11px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+        .pl-table tbody tr:hover { background: #f8fafc; }
+        .pl-table tbody tr.is-current { background: #eff6ff; }
+        .pl-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+        .pl-pill-gray { background: #f1f5f9; color: #475569; }
+        .pl-pill-blue { background: #dbeafe; color: #1d4ed8; }
+        .pl-pill-amber { background: #fef3c7; color: #b45309; }
+        .pl-pill-green { background: #dcfce7; color: #15803d; }
+        .pl-pill-red { background: #fee2e2; color: #b91c1c; }
+        .pl-pill-purple { background: #f3e8ff; color: #7e22ce; }
+      </style>
+
+      <div id="proposalsListView" class="p-card" style="display:none;">
+        <div class="p-title" style="margin-bottom:14px;">
+          <div>
+            <span style="font-size:16px;">Lista de Propostas Comerciais</span>
+            <small id="proposalsListSummary" style="font-weight:600;color:var(--muted);margin-left:8px;"></small>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="btnListNewProposal" class="btn-p btn-amber">+ Nova Proposta</button>
+            <button type="button" id="btnListBackToEditor" class="btn-p btn-outline">← Voltar ao Editor</button>
+          </div>
+        </div>
+
+        <div class="f-row-3" style="margin-bottom:14px;">
+          <div>
+            <label class="p-label" for="propListSearch">Buscar proposta</label>
+            <input id="propListSearch" type="text" class="p-input" placeholder="Número, título, cliente, campanha ou executivo..." />
+          </div>
+          <div>
+            <label class="p-label" for="propListStatusFilter">Status</label>
+            <select id="propListStatusFilter" class="p-select">
+              <option value="">Todos os status</option>
+              <option value="draft">Rascunho</option>
+              <option value="sent">Enviada</option>
+              <option value="approved">Aprovada</option>
+              <option value="converted">Convertida em PI</option>
+              <option value="rejected">Declinada</option>
+            </select>
+          </div>
+          <div>
+            <label class="p-label" for="propListReviewFilter">Revisão de Planejamento</label>
+            <select id="propListReviewFilter" class="p-select">
+              <option value="">Todos os fluxos</option>
+              <option value="none">Direto (Sem Planejamento)</option>
+              <option value="pending_review">Aguardando Planejamento</option>
+              <option value="approved_by_planning">Aprovada pelo Planejamento</option>
+              <option value="returned_to_executive">Ajuste Solicitado</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="overflow-x:auto;border:1px solid #e2e8f0;border-radius:10px;">
+          <table class="pl-table">
+            <thead>
+              <tr>
+                <th>Proposta / Data</th>
+                <th>Título &amp; Produtos</th>
+                <th>Cliente / Executivo</th>
+                <th style="text-align:right;">Líquido</th>
+                <th>Status / PI</th>
+                <th style="text-align:right;">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="proposalsListTbody">
+              <tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px;">Carregando propostas...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="planningReviewBanner" class="p-card" style="display:none;"></div>
     <div id="convertedPisBanner" class="p-card" style="display:none;background:#ecfdf5;border-color:#6ee7b7;"></div>
 
     <div class="plan-grid">
@@ -335,7 +414,7 @@
       <div>
         <div class="p-card">
           <div class="p-title">
-            <span>1. Dados da Proposta, Capa &amp; Logo do Cliente</span>
+            <span>1. Dados Comerciais da Proposta</span>
             <div style="display:flex;gap:6px;align-items:center;">
               <span id="proposalReviewBadge" class="badge-v badge-info">Direto (Sem Planejamento)</span>
               <span id="proposalBadgeStatus" class="badge-v">Rascunho</span>
@@ -353,7 +432,7 @@
             </div>
           </div>
 
-          <div class="f-row">
+          <div class="f-row" style="display:none;">
             <div>
               <label class="p-label" for="propCoverTitle">Título na Capa do PPTX</label>
               <input id="propCoverTitle" type="text" class="p-input" placeholder="Se vazio, usa o Título da Proposta" />
@@ -380,7 +459,7 @@
           </div>
 
           {{-- Upload do Logo do Cliente para a Capa --}}
-          <div class="logo-upload-box">
+          <div class="logo-upload-box" style="display:none;">
             <div class="logo-preview-wrap" id="clientLogoPreview">
               <span style="font-size:10px;color:#94a3b8;text-align:center;">Sem logo</span>
             </div>
@@ -445,7 +524,7 @@
             </div>
           </div>
 
-          <div>
+          <div style="display:none;">
             <label class="p-label" for="propBriefing">Objetivo &amp; Estratégia (Opcional — gera lâmina de Briefing)</label>
             <textarea id="propBriefing" rows="2" class="p-textarea" placeholder="Opcional: contexto da campanha, objetivos de alcance e sinergia entre os formatos..."></textarea>
           </div>
@@ -467,23 +546,24 @@
         {{-- CARD 3: MONTADOR DE LÂMINAS (STORYBOARD) --}}
         <div class="p-card">
           <div class="p-title">
-            <span>3. Montador de Lâminas do PPTX <small id="storyboardCount" style="font-weight:600;color:var(--muted);margin-left:6px;"></small></span>
+            <span>3. Lâminas da Proposta (Estúdio) <small id="storyboardCount" style="font-weight:600;color:var(--muted);margin-left:6px;"></small></span>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" id="btnSyncStoryboard" class="btn-p btn-sm btn-outline" title="Atualiza textos automáticos mantendo slides customizados">Sincronizar Textos</button>
-              <label class="btn-p btn-sm btn-outline" style="cursor:pointer;margin:0;" title="Enviar um .pptx para extrair lâminas editáveis">Importar .PPTX <input type="file" id="inputImportPptx" accept=".pptx" style="display:none;" /></label>
-              <button type="button" id="btnAddCustomSlide" class="btn-p btn-sm btn-blue">+ Nova Lâmina Extra</button>
+              <button type="button" id="btnSyncStoryboard" class="btn-p btn-sm btn-outline" style="display:none;">Sincronizar Textos</button>
+              <button type="button" id="btnAddCustomSlide" class="btn-p btn-sm btn-blue" style="display:none;">+ Nova Lâmina Extra</button>
+              <label class="btn-p btn-sm btn-outline" style="display:none;" title="Enviar um .pptx para extrair lâminas editáveis">Importar .PPTX <input type="file" id="inputImportPptx" accept=".pptx" style="display:none;" /></label>
+              <button type="button" id="btnOpenProposalStudio" class="btn-p btn-sm btn-blue">Abrir no Estúdio</button>
             </div>
           </div>
           <div style="font-size:12px;color:var(--muted);margin-bottom:12px;">
-            Você vê as lâminas montadas como um <strong>PPT pronto</strong> — capa, audiência por emissora e contracapa entram <strong>apenas 1 vez</strong>. Clique na lâmina ou em <strong>Editar</strong> para alterar textos, fotos, ordem ou ocultar slides. Fontes oficiais do PPTX: <strong>Montserrat</strong>, <strong>Roboto Condensed</strong> e <strong>Avant Garde Md BT</strong>.
+            As lâminas vêm prontas dos planos selecionados no catálogo. Clique em qualquer lâmina ou em <strong>Abrir no Estúdio</strong> para personalizar textos, imagens e ordem somente para esta proposta (sem alterar o plano original).
           </div>
 
           <div id="storyboardList" class="sb-grid"></div>
         </div>
 
         <div class="p-card">
-          <label class="p-label" for="propGeneralObs">4. Condições Gerais da Proposta</label>
-          <textarea id="propGeneralObs" rows="2" class="p-textarea" placeholder="Observações gerais consolidadas no slide de regras comerciais..."></textarea>
+          <label class="p-label" for="propGeneralObs">4. Condições Gerais (Proposta &amp; Observações da PI)</label>
+          <textarea id="propGeneralObs" rows="2" class="p-textarea" placeholder="Observações comerciais que acompanham a proposta e entram nas observações da PI (não gera lâmina automática no PPTX)..."></textarea>
         </div>
 
         <div class="tot-bar">
@@ -597,6 +677,7 @@
       }
     };
   </script>
-  <script src="{{ asset('js/pi-planning.js') }}?v={{ time() }}"></script>
+  <script>window.PLAN_STUDIO_URL = "{{ route('portal.planning.studio') }}";</script>
+<script src="{{ asset('js/pi-planning.js') }}?v=clean_studio_1797092551"></script>
 </body>
 </html>

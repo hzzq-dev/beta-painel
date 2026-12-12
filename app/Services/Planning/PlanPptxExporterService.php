@@ -152,7 +152,7 @@ class PlanPptxExporterService
         }
 
         foreach ($proposal->products->values() as $idx => $pProd) {
-            $refImgs = is_array($pProd->catalogProduct?->reference_images) ? array_values(array_filter($pProd->catalogProduct->reference_images)) : [];
+            $refImgs = [];
             $slides[] = [
                 'uid' => "prod_{$idx}_main",
                 'type' => 'product_deliverables',
@@ -369,7 +369,7 @@ class PlanPptxExporterService
         $pProd = $pIdx !== null ? $proposal->products->values()->get($pIdx) : null;
 
         $pal = $this->palette($v, false);
-        $bgImg = $this->resolvePublicFile($pProd?->catalogProduct?->pptx_bg_image_path ?: $v?->pptx_bg_image_path);
+        $bgImg = $this->resolvePublicFile($v?->pptx_bg_image_path);
         $this->applySlideBackground($slide, $pal['bg'], $bgImg);
         $this->addTopAccentBar($slide, $pal['accent']);
 
@@ -668,6 +668,18 @@ class PlanPptxExporterService
     {
         $layout = (string) ($cfg['layout'] ?? 'text_photo');
         $photos = array_values(array_filter((array) ($cfg['photos'] ?? [])));
+
+        $isFullStudio = (($cfg['type'] ?? '') === 'studio_slide')
+            || in_array($layout, ['canvas_16_9', 'full_image'], true);
+        if ($isFullStudio) {
+            $studioImg = $cfg['preview_image'] ?? ($photos[0] ?? ($cfg['background_image'] ?? null));
+            $absStudio = $this->resolvePublicFile($studioImg);
+            if ($absStudio) {
+                $this->applySlideBackground($slide, '000000', null);
+                $this->addImage($slide, $absStudio, 0, 0, 960, 540);
+                return;
+            }
+        }
 
         if ($layout === 'gallery') {
             $this->renderGallerySlide($slide, $v, $cfg);

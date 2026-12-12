@@ -82,7 +82,16 @@
       $dark = $isCover || (bool) ($v?->pptx_dark_theme ?? false);
       $txt = $dark ? '#FFFFFF' : '#1F2937';
       $photos = array_values(array_filter((array) ($s['photos'] ?? [])));
+      $studioPreview = $s['preview_image'] ?? ($photos[0] ?? ($s['background_image'] ?? null));
+      $isStudioFull = ($type === 'studio_slide' || in_array((string) ($s['layout'] ?? ''), ['canvas_16_9', 'full_image'], true)) && filled($studioPreview);
     @endphp
+
+    @if ($isStudioFull)
+      <section class="slide-sheet" style="padding:0;overflow:hidden;background:#000000;">
+        <img src="{{ asset('storage/' . ltrim($studioPreview, '/')) }}" alt="{{ $s['title'] ?? '' }}" style="width:100%;height:100%;object-fit:cover;display:block;" />
+      </section>
+      @continue
+    @endif
 
     <section class="slide-sheet" style="background:{{ $bg }};color:{{ $txt }};">
       <div class="top-bar" style="background:{{ $accent }};"></div>

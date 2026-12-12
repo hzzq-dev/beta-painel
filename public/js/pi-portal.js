@@ -642,7 +642,7 @@
 
       const card = document.createElement('div');
       card.className = 'linha-card' + (isCollapsed ? ' is-collapsed' : '');
-      card.innerHTML = \`
+      card.innerHTML = `
         <div class="linha-top" data-toggle-peca-header="${idx}" style="cursor:pointer;user-select:none;${isCollapsed ? 'margin-bottom:0;' : ''}">
           <div style="display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;">
             <span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:#f1f5f9;color:#334155;font-size:11px;flex-shrink:0;">${isCollapsed ? '▸' : '▾'}</span>
@@ -651,7 +651,7 @@
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
             <span data-line-summary="${idx}">${summaryHtml}</span>
             <button type="button" class="btn btn-sm btn-outline" data-toggle-peca="${idx}">${isCollapsed ? 'Expandir' : 'Recolher'}</button>
-            ${pi.linhas.length > 1 ? \`<button type="button" class="btn btn-sm btn-danger" data-rm-linha="${idx}">Remover</button>\` : ''}
+            ${pi.linhas.length > 1 ? `<button type="button" class="btn btn-sm btn-danger" data-rm-linha="${idx}">Remover</button>` : ''}
           </div>
         </div>
         <div class="peca-collapse-body${isCollapsed ? ' hidden' : ''}">
@@ -680,7 +680,7 @@
         </div>
           ${bottomSection}
         </div>
-      \`;
+      `;
       container.appendChild(card);
     });
 

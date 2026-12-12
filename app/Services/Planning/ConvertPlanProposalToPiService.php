@@ -52,20 +52,44 @@ class ConvertPlanProposalToPiService
                     continue;
                 }
 
-                // Distribui valor proporcionalmente entre os itens selecionados do produto
+                // Usa valores reais dos itens quando batem com o total, ou distribui proporcionalmente sem erro de centavos
+                $anyHasUnitValue = $selectedItems->contains(fn ($it) => (float) $it->unit_value > 0);
                 $weightedSum = 0.0;
                 $weights = [];
                 foreach ($selectedItems as $idx => $it) {
                     $qty = (float) $it->quantity > 0 ? (float) $it->quantity : 1.0;
-                    $w = (float) $it->unit_value > 0 ? ((float) $it->unit_value * $qty) : $qty;
+                    $unitVal = (float) $it->unit_value;
+                    $w = $anyHasUnitValue
+                        ? ($unitVal > 0 ? ($unitVal * $qty) : 0.0)
+                        : $qty;
                     $weights[$idx] = $w;
                     $weightedSum += $w;
                 }
 
+                $exactItemSum = round($weightedSum * $mult, 2);
+                $useExactItemValues = $anyHasUnitValue && abs($prodTotal - $exactItemSum) < 0.02;
+
+                $lastWeightedIdx = $selectedItems->count() - 1;
+                foreach ($weights as $idx => $w) {
+                    if ($w > 0) {
+                        $lastWeightedIdx = $idx;
+                    }
+                }
+                $allocated = 0.0;
+
                 foreach ($selectedItems as $idx => $it) {
                     $vId = (int) ($it->vehicle_id ?: $prod->vehicle_id ?: 0);
-                    $share = $weightedSum > 0 ? ($weights[$idx] / $weightedSum) : (1 / $selectedItems->count());
-                    $lineTotal = round($prodTotal * $share, 2);
+                    if ($useExactItemValues) {
+                        $lineTotal = round($weights[$idx] * $mult, 2);
+                    } elseif ($weightedSum > 0 && $weights[$idx] <= 0) {
+                        $lineTotal = 0.0;
+                    } elseif ($idx === $lastWeightedIdx) {
+                        $lineTotal = round(max(0.0, $prodTotal - $allocated), 2);
+                    } else {
+                        $share = $weightedSum > 0 ? ($weights[$idx] / $weightedSum) : (1 / $selectedItems->count());
+                        $lineTotal = round($prodTotal * $share, 2);
+                    }
+                    $allocated += $lineTotal;
                     $qtyTxt = (float) $it->quantity > 0 ? ((int) $it->quantity . 'x ') : '';
                     $isDigital = in_array($it->channel, ['digital', 'youtube', 'redes_sociais'], true);
 
@@ -133,7 +157,7 @@ class ConvertPlanProposalToPiService
                     'discount_percent' => $discPct,
                     'agency_commission_percent' => $isAgency ? $discPct : 0,
                     'status' => 'draft',
-                    'notes' => 'Gerada automaticamente a partir da Proposta ' . $proposal->proposal_number . '.',
+                    'notes' => trim('Gerada automaticamente a partir da Proposta ' . $proposal->proposal_number . '.' . (filled($proposal->general_observations) ? "\n\nCondições Gerais:\n" . trim((string) $proposal->general_observations) : '')),
                     'vehicle_snapshot' => $vehicle ? ['id' => $vehicle->id, 'nome' => $vehicle->name, 'sigla' => $vehicle->sigla] : null,
                     'client_snapshot' => $clientSnap,
                     'agency_snapshot' => $agencySnap,

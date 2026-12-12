@@ -376,98 +376,61 @@
     const cur = state.current;
     const slides = [];
 
-    const firstProd = cur.products[0] || null;
-    const primaryVehId = firstProd?.vehicle_id || state.vehicles[0]?.id || null;
-    const clientName = cur.client_name || state.clients.find((c) => String(c.id) === String(cur.client_id))?.name || 'PROPOSTA COMERCIAL';
-
-    // 1. CAPA (1x)
-    slides.push({
-      uid: 'cover',
-      type: 'cover',
-      enabled: true,
-      vehicle_id: primaryVehId,
-      layout: 'default',
-      title: cur.cover_title || cur.title || 'PROPOSTA COMERCIAL',
-      subtitle: cur.cover_subtitle || [cur.campaign_name, cur.period_label].filter(Boolean).join(' • ') || clientName,
-      body: clientName,
-      photos: cur.client_logo_path ? [cur.client_logo_path] : [],
-      custom_edited: false,
-    });
-
-    // 2. BRIEFING (opcional, só entra se preenchido)
-    if (cur.objective_briefing) {
-      slides.push({
-        uid: 'briefing',
-        type: 'briefing',
-        enabled: true,
-        vehicle_id: primaryVehId,
-        layout: 'text',
-        title: 'OBJETIVO & ESTRATÉGIA',
-        subtitle: cur.campaign_name || cur.title,
-        body: cur.objective_briefing,
-        photos: [],
-        custom_edited: false,
-      });
+    if (!cur || !Array.isArray(cur.products) || !cur.products.length) {
+      return slides;
     }
 
-    // 3. APRESENTAÇÃO & AUDIÊNCIA POR VEÍCULO (SEM DUPLICATAS!)
-    const seenVehIds = new Set();
-    cur.products.forEach((p) => {
-      if (!p.vehicle_id || seenVehIds.has(String(p.vehicle_id))) return;
-      seenVehIds.add(String(p.vehicle_id));
-      const v = getVehicleById(p.vehicle_id);
-      if (!v) return;
-      const bodyParts = [v.institutional_text, v.audience_summary].filter(Boolean);
-      slides.push({
-        uid: `inst_v_${v.id}`,
-        type: 'institutional',
-        enabled: true,
-        vehicle_id: v.id,
-        layout: 'default',
-        title: `APRESENTAÇÃO • ${v.name}`,
-        subtitle: v.institutional_headline || 'Audiência & Perfil do Público',
-        body: bodyParts.join('\n\n') || `Apresentação institucional e audiência de ${v.name}.`,
-        photos: [],
-        custom_edited: false,
-      });
-    });
+    const firstProd = cur.products[0] || null;
+    const primaryVehId = firstProd?.vehicle_id || state.vehicles[0]?.id || null;
 
-    // 4. LÂMINAS PRONTAS DE CADA PLANO / PRODUTO
+    const getReadySlidesFor = (p) => {
+      const cat = getCatalogProductById(p.plan_product_id);
+      if (Array.isArray(p.ready_slides) && p.ready_slides.length) return p.ready_slides;
+      if (Array.isArray(cat?.ready_slides) && cat.ready_slides.length) return cat.ready_slides;
+      return [];
+    };
+
+    // Carrega exclusivamente as lâminas prontas do Estúdio (ou imagens de referência) de cada produto
     cur.products.forEach((p, idx) => {
       const cat = getCatalogProductById(p.plan_product_id);
       const refImgs = Array.isArray(p.reference_images) && p.reference_images.length
         ? p.reference_images
         : (Array.isArray(cat?.reference_images) ? cat.reference_images : []);
-      const readySlides = Array.isArray(p.ready_slides) && p.ready_slides.length
-        ? p.ready_slides
-        : (Array.isArray(cat?.ready_slides) ? cat.ready_slides : []);
+      const readySlides = getReadySlidesFor(p);
 
       if (readySlides.length) {
+        const prodKey = p.plan_product_id || `idx${idx}`;
         readySlides.forEach((rs, sIdx) => {
-          const imgList = rs.background_image
-            ? [rs.background_image]
-            : (Array.isArray(rs.photos) ? rs.photos : []);
+          const previewImg = rs.preview_image
+            || (Array.isArray(rs.photos) && rs.photos[0] ? rs.photos[0] : null)
+            || rs.background_image
+            || null;
+          const bgImg = rs.background_image || (rs.canvas_json ? null : previewImg) || null;
+          const imgList = previewImg ? [previewImg] : (bgImg ? [bgImg] : []);
+
           slides.push({
-            uid: `prod_${idx}_ready_${sIdx}_${Date.now().toString(36).slice(-3)}`,
-            type: rs.type || 'custom',
+            uid: `studio_${prodKey}_${idx}_${sIdx}`,
+            type: 'studio_slide',
             enabled: rs.enabled !== false,
             vehicle_id: p.vehicle_id || primaryVehId,
             product_index: idx,
-            layout: rs.layout || 'full_image',
+            layout: rs.layout || 'canvas_16_9',
             title: rs.title || `${p.name} — Lâmina ${sIdx + 1}`,
             subtitle: rs.subtitle || (getVehicleById(p.vehicle_id)?.name || ''),
             body: rs.body || '',
             photos: imgList,
-            background_image: rs.background_image || imgList[0] || null,
+            preview_image: previewImg,
+            background_image: bgImg,
+            canvas_json: rs.canvas_json || null,
             text_boxes: Array.isArray(rs.text_boxes) ? JSON.parse(JSON.stringify(rs.text_boxes)) : [],
-            custom_edited: true,
+            custom_edited: false,
           });
         });
       } else if (refImgs.length) {
         refImgs.forEach((imgPath, sIdx) => {
           slides.push({
             uid: `prod_${idx}_img_${sIdx}`,
-            type: 'custom',
+            type: 'studio_slide',
             enabled: true,
             vehicle_id: p.vehicle_id || primaryVehId,
             product_index: idx,
@@ -476,9 +439,10 @@
             subtitle: getVehicleById(p.vehicle_id)?.name || '',
             body: '',
             photos: [imgPath],
+            preview_image: imgPath,
             background_image: imgPath,
             text_boxes: [],
-            custom_edited: true,
+            custom_edited: false,
           });
         });
       } else {
@@ -510,59 +474,6 @@
       }
     });
 
-    // 5. INVESTIMENTO CONSOLIDADO (1x no final)
-    if (cur.products.length > 0) {
-      const sumLines = cur.products.map((p) => {
-        const c = calcProductSubtotal(p);
-        return `• ${p.name} (${p.quantity_multiplier}x): ${fmtBRL(c.total)}`;
-      });
-      slides.push({
-        uid: 'summary',
-        type: 'summary',
-        enabled: true,
-        vehicle_id: primaryVehId,
-        layout: 'default',
-        title: 'INVESTIMENTO CONSOLIDADO',
-        subtitle: `Condição: ${cur.payment_terms || '10 DFQ'}`,
-        body: sumLines.join('\n'),
-        photos: [],
-        custom_edited: false,
-      });
-    }
-
-    // 6. OBSERVAÇÕES & CONDIÇÕES COMERCIAIS (1x)
-    const obsList = [];
-    cur.products.forEach((p) => { if (p.observations) obsList.push(`${p.name.toUpperCase()}:\n${p.observations}`); });
-    if (cur.general_observations) obsList.push(`CONDIÇÕES GERAIS:\n${cur.general_observations}`);
-    if (obsList.length) {
-      slides.push({
-        uid: 'observations',
-        type: 'observations',
-        enabled: true,
-        vehicle_id: primaryVehId,
-        layout: 'text',
-        title: 'OBSERVAÇÕES & CONDIÇÕES COMERCIAIS',
-        subtitle: [cur.payment_terms ? `Pagamento: ${cur.payment_terms}` : '', cur.valid_until ? `Validade: ${cur.valid_until}` : ''].filter(Boolean).join(' • '),
-        body: obsList.join('\n\n'),
-        photos: [],
-        custom_edited: false,
-      });
-    }
-
-    // 7. CONTRACAPA (1x)
-    slides.push({
-      uid: 'closing',
-      type: 'closing',
-      enabled: true,
-      vehicle_id: primaryVehId,
-      layout: 'default',
-      title: 'COMUNICAÇÃO QUE GERA RESULTADOS PARA O SEU NEGÓCIO.',
-      subtitle: 'REDE PAMPA DE COMUNICAÇÃO',
-      body: 'Av. Ipiranga, 1500 — Porto Alegre/RS • (51) 3218.2588',
-      photos: [],
-      custom_edited: false,
-    });
-
     return slides;
   }
 
@@ -578,20 +489,28 @@
       return;
     }
 
+    const hasStudioSlides = autoSlides.some((s) => s.type === 'studio_slide');
+    const isLegacyDuplicatedStudio = (s) =>
+      s && s.type === 'custom' && typeof s.uid === 'string' && /^prod_\d+_ready_\d+_/.test(s.uid);
+
     const autoMap = new Map(autoSlides.map((s) => [s.uid, s]));
     const merged = [];
     const seen = new Set();
 
-    // Preserva a ordem atual, slides customizados e edições manuais
+    // Preserva a ordem atual, lâminas extras manuais e edições do executivo
     existing.forEach((oldSlide) => {
-      if (oldSlide.type === 'custom') {
+      if (hasStudioSlides && isLegacyDuplicatedStudio(oldSlide)) {
+        return; // limpa cópias antigas duplicadas geradas com uid aleatório
+      }
+      if (oldSlide.type === 'custom' || String(oldSlide.uid || '').startsWith('studio_prop_')) {
         merged.push(oldSlide);
         seen.add(oldSlide.uid);
         return;
       }
       const fresh = autoMap.get(oldSlide.uid);
-      if (!fresh) return; // produto ou briefing foi removido
+      if (!fresh) return; // slide genérico ou produto removido
       seen.add(oldSlide.uid);
+
       if (oldSlide.custom_edited && !forceResetText) {
         merged.push({
           ...fresh,
@@ -602,13 +521,15 @@
         merged.push({
           ...fresh,
           enabled: oldSlide.enabled !== false,
-          photos: (oldSlide.custom_edited && !forceResetText) ? oldSlide.photos : (oldSlide.photos?.length ? oldSlide.photos : fresh.photos),
+          photos: fresh.type === 'studio_slide'
+            ? fresh.photos
+            : ((oldSlide.custom_edited && !forceResetText) ? oldSlide.photos : (oldSlide.photos?.length ? oldSlide.photos : fresh.photos)),
           custom_edited: forceResetText ? false : Boolean(oldSlide.custom_edited),
         });
       }
     });
 
-    // Insere novas lâminas geradas (ex.: novo produto adicionado) antes do resumo/contracapa
+    // Insere novas lâminas geradas (ex.: telas do Estúdio ou novo produto) antes do resumo/contracapa
     autoSlides.forEach((fresh) => {
       if (seen.has(fresh.uid)) return;
       const insertBeforeIdx = merged.findIndex((s) => s.uid === 'summary' || s.uid === 'observations' || s.uid === 'closing');
@@ -629,6 +550,7 @@
     institutional: 'Audiência / Emissora',
     product_deliverables: 'Produto / Plano',
     product_photos: 'Fotos do Produto',
+    studio_slide: 'Estúdio',
     summary: 'Investimento',
     observations: 'Observações',
     closing: 'Contracapa',
@@ -859,7 +781,7 @@
     $('storyboardCount').textContent = `(${activeCount} ativa(s) de ${slides.length})`;
 
     if (!slides.length) {
-      box.innerHTML = '<div style="color:var(--muted);font-size:13px;">Nenhuma lâmina montada.</div>';
+      box.innerHTML = '<div style="grid-column:1/-1;padding:22px;text-align:center;color:var(--muted);border:1px dashed #cbd5e1;border-radius:10px;font-size:13px;">Nenhuma lâmina nesta proposta ainda. Selecione um plano no catálogo à esquerda ou clique em <strong>Abrir no Estúdio</strong>.</div>';
       return;
     }
 
@@ -878,8 +800,22 @@
       const typeLabel = SLIDE_TYPE_LABELS[s.type] || s.type;
       const vLogo = v.logo_path ? storageUrl(v.logo_path) : '';
 
+      const studioImg = s.preview_image || (photos[0] || '') || s.background_image || '';
+      const isStudioFull = (s.type === 'studio_slide' || s.layout === 'canvas_16_9' || s.layout === 'full_image') && Boolean(studioImg);
+
       return `
         <div class="sb-card ${enabled ? '' : 'is-hidden'}">
+          ${isStudioFull ? `
+          <div class="sb-preview" style="position:relative;padding:0;overflow:hidden;background:#0f172a;color:#fff;">
+            <img src="${esc(storageUrl(studioImg))}" alt="${esc(s.title || '')}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;" />
+            <div class="sb-top-strip" style="position:relative;z-index:2;padding:6px 8px;background:linear-gradient(180deg,rgba(15,23,42,.68),rgba(15,23,42,0));">
+              <div style="display:flex;gap:4px;align-items:center;">
+                <span class="sb-num-pill">${enabled ? `Slide ${activeSeq}` : 'Oculto'} • ${esc(typeLabel)}</span>
+                ${s.custom_edited ? '<span class="sb-num-pill" style="background:#d97706;">Editado</span>' : ''}
+              </div>
+            </div>
+          </div>
+          ` : `
           <div class="sb-preview" style="background:${esc(bg)};color:${txtColor};">
             <div class="sb-preview-bar" style="background:${esc(accent)};"></div>
             <div class="sb-top-strip">
@@ -891,6 +827,7 @@
             </div>
             ${renderSlideInnerPreview(s, v, { dark, bg, accent, text: txtColor }, photos)}
           </div>
+          `}
           <div class="sb-controls">
             <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;cursor:pointer;">
               <input type="checkbox" data-sb-toggle="${idx}" ${enabled ? 'checked' : ''} style="margin:0;" />
@@ -900,7 +837,7 @@
               <button type="button" class="btn-p btn-sm btn-outline" data-sb-move="${idx}:-1" ${idx === 0 ? 'disabled' : ''} title="Mover">←</button>
               <button type="button" class="btn-p btn-sm btn-outline" data-sb-move="${idx}:1" ${idx === slides.length - 1 ? 'disabled' : ''} title="Mover">→</button>
               <button type="button" class="btn-p btn-sm btn-amber" data-sb-edit="${idx}">Editar</button>
-              ${s.type === 'custom' ? `<button type="button" class="btn-p btn-sm btn-danger" data-sb-del="${idx}" title="Excluir lâmina">×</button>` : ''}
+              ${(s.type === 'custom' || String(s.uid || '').startsWith('studio_prop_')) ? `<button type="button" class="btn-p btn-sm btn-danger" data-sb-del="${idx}" title="Excluir lâmina">×</button>` : ''}
             </div>
           </div>
         </div>
@@ -1059,9 +996,116 @@
     });
   }
 
+  function isStudioEditableSlide(s) {
+    if (!s || typeof s !== 'object') return false;
+    return s.type === 'studio_slide'
+      || s.type === 'custom'
+      || s.layout === 'canvas_16_9'
+      || s.layout === 'full_image'
+      || Boolean(s.canvas_json && typeof s.canvas_json === 'object');
+  }
+
+  let proposalStudioPendingPayload = null;
+
+  function ensureProposalStudioModal() {
+    let modal = document.getElementById('proposalStudioModal');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'proposalStudioModal';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(2,6,23,.82);display:none;align-items:stretch;justify-content:stretch;padding:12px;';
+    modal.innerHTML = `
+      <div style="width:100%;height:100%;border-radius:14px;overflow:hidden;border:1px solid rgba(148,163,184,.25);box-shadow:0 24px 60px rgba(0,0,0,.55);background:#0f172a;display:flex;flex-direction:column;">
+        <iframe id="proposalStudioFrame" src="about:blank" style="width:100%;height:100%;border:0;display:block;flex:1;" title="Estúdio de Lâminas da Proposta"></iframe>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    window.addEventListener('message', (event) => {
+      if (event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object') return;
+
+      const iframe = document.getElementById('proposalStudioFrame');
+
+      if (msg.type === 'STUDIO_PROPOSAL_READY' && proposalStudioPendingPayload && iframe?.contentWindow) {
+        iframe.contentWindow.postMessage({
+          type: 'STUDIO_PROPOSAL_INIT',
+          ...proposalStudioPendingPayload,
+        }, window.location.origin);
+        return;
+      }
+
+      if (msg.type === 'STUDIO_PROPOSAL_CLOSE') {
+        closeProposalStudioModal();
+        return;
+      }
+
+      if (msg.type === 'STUDIO_PROPOSAL_SAVE' && Array.isArray(msg.slides)) {
+        const curSlides = Array.isArray(state.current?.custom_slides) ? state.current.custom_slides : [];
+        let firstStudioPos = curSlides.findIndex((s) => isStudioEditableSlide(s));
+        if (firstStudioPos < 0) firstStudioPos = curSlides.length;
+
+        const before = curSlides.slice(0, firstStudioPos).filter((s) => !isStudioEditableSlide(s));
+        const after = curSlides.slice(firstStudioPos).filter((s) => !isStudioEditableSlide(s));
+
+        state.current.custom_slides = [...before, ...msg.slides, ...after];
+        renderStoryboard();
+        closeProposalStudioModal();
+        if (typeof toast === 'function') {
+          toast('Lâminas atualizadas nesta proposta! Clique em Salvar Proposta para gravar.');
+        }
+      }
+    });
+
+    return modal;
+  }
+
+  function closeProposalStudioModal() {
+    const modal = document.getElementById('proposalStudioModal');
+    const iframe = document.getElementById('proposalStudioFrame');
+    proposalStudioPendingPayload = null;
+    if (iframe) iframe.src = 'about:blank';
+    if (modal) modal.style.display = 'none';
+    document.body.style.overflow = '';
+  }
+
+  function openProposalStudioModal(clickedIdx) {
+    const curSlides = Array.isArray(state.current?.custom_slides) ? state.current.custom_slides : [];
+    const studioSlides = [];
+    let targetStudioIdx = 0;
+
+    curSlides.forEach((s, i) => {
+      if (!isStudioEditableSlide(s)) return;
+      if (i === clickedIdx) targetStudioIdx = studioSlides.length;
+      studioSlides.push(JSON.parse(JSON.stringify(s)));
+    });
+
+    const primaryVehId = state.current?.products?.[0]?.vehicle_id || state.vehicles?.[0]?.id || null;
+    proposalStudioPendingPayload = {
+      slides: studioSlides,
+      activeIndex: targetStudioIdx,
+      defaultVehicleId: primaryVehId,
+      proposalTitle: state.current?.title || state.current?.client_name || 'Proposta em edição',
+    };
+
+    const modal = ensureProposalStudioModal();
+    const iframe = document.getElementById('proposalStudioFrame');
+    const baseUrl = window.PLAN_STUDIO_URL || '/planejamento/estudio';
+    const sep = baseUrl.includes('?') ? '&' : '?';
+
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    iframe.src = `${baseUrl}${sep}mode=proposal&_t=${Date.now()}`;
+  }
+
   function openSlideEditor(idx) {
     const slide = state.current?.custom_slides?.[idx];
     if (!slide) return;
+    if (isStudioEditableSlide(slide)) {
+      openProposalStudioModal(idx);
+      return;
+    }
     $('seUid').value = slide.uid;
     $('slideEditModalTitle').textContent = `Editar Lâmina — ${SLIDE_TYPE_LABELS[slide.type] || slide.type}`;
     $('seTitle').value = slide.title || '';
@@ -1222,6 +1266,7 @@
     sel.innerHTML = '<option value="">+ Nova Proposta Comercial</option>' + state.proposals.map((p) =>
       `<option value="${p.id}" ${String(p.id) === curId ? 'selected' : ''}>${esc(p.proposal_number)} — ${esc(p.title)} (${esc(p.client_name || 'Sem cliente')})${revTag(p.planning_review_status)}</option>`
     ).join('');
+    if (typeof renderProposalsList === 'function') renderProposalsList();
   }
 
   async function saveCurrentProposal(silent = false) {
@@ -1383,6 +1428,21 @@
     }
   });
 
+  function syncNegotiatedPriceFromItems(prod) {
+    const items = Array.isArray(prod?.items) ? prod.items : [];
+    const hasAnyItemPrice = items.some((it) => Number(it.unit_value) > 0);
+    if (!hasAnyItemPrice) return;
+
+    let sum = 0;
+    items.forEach((it) => {
+      if (it.is_selected && Number(it.unit_value) > 0) {
+        const q = Number(it.quantity) > 0 ? Number(it.quantity) : 1;
+        sum += Number(it.unit_value) * q;
+      }
+    });
+    prod.negotiated_price = Math.round(sum * 100) / 100;
+  }
+
   $('selectedProductsContainer').addEventListener('change', (e) => {
     const el = e.target;
     const pidx = Number(el.dataset.pidx);
@@ -1393,7 +1453,10 @@
       prod[el.dataset.pfield] = el.type === 'number' ? Number(el.value) : el.value;
     } else if (el.dataset.ifield) {
       const item = prod.items?.[Number(el.dataset.iidx)];
-      if (item) item[el.dataset.ifield] = el.type === 'checkbox' ? el.checked : Number(el.value);
+      if (item) {
+        item[el.dataset.ifield] = el.type === 'checkbox' ? el.checked : Number(el.value);
+        syncNegotiatedPriceFromItems(prod);
+      }
     } else if (el.dataset.mfield) {
       const mod = prod.modifiers?.[Number(el.dataset.midx)];
       if (mod) mod[el.dataset.mfield] = el.checked;
@@ -1525,6 +1588,212 @@
     toast('Alterações aplicadas à lâmina. Salve a proposta para gravar.');
   });
 
+  // Lista de Propostas (visualização em tabela com editar/exportar/excluir direto)
+  const PDF_LIST_SUFFIX = 'pdf?prices=1';
+
+  function setProposalsListMode(open) {
+    const shell = document.querySelector('.plan-shell');
+    const btn = $('btnToggleProposalsList');
+    if (!shell) return;
+    shell.classList.toggle('is-list-mode', Boolean(open));
+    if (btn) {
+      const total = (state.proposals || []).length;
+      btn.innerHTML = open
+        ? '← Voltar ao Editor'
+        : `Lista de Propostas <span id="proposalsListCountBadge" style="background:rgba(255,255,255,.22);padding:1px 6px;border-radius:99px;font-size:11px;margin-left:4px;">${total}</span>`;
+    }
+    if (open) {
+      renderProposalsList();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  function getProposalNetTotalForList(prop) {
+    const prods = Array.isArray(prop?.products) ? prop.products : [];
+    if (prods.length) {
+      let sub = 0;
+      prods.forEach((p) => { sub += calcProductSubtotal(p).total; });
+      const disc = Math.max(0, Math.min(100, Number(prop.discount_percent) || 0));
+      return Math.max(0, sub * (1 - disc / 100));
+    }
+    return Number(prop?.net_total ?? prop?.total_net ?? 0) || 0;
+  }
+
+  function fmtProposalDateBR(raw) {
+    if (!raw) return '—';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return String(raw).slice(0, 10);
+    return d.toLocaleDateString('pt-BR');
+  }
+
+  function renderProposalsList() {
+    const all = Array.isArray(state.proposals) ? state.proposals : [];
+    const badge = $('proposalsListCountBadge');
+    if (badge) badge.textContent = String(all.length);
+
+    const tbody = $('proposalsListTbody');
+    if (!tbody) return;
+
+    const q = ($('propListSearch')?.value || '').trim().toLowerCase();
+    const statusFilter = $('propListStatusFilter')?.value || '';
+    const reviewFilter = $('propListReviewFilter')?.value || '';
+    const curId = state.current?.id ? String(state.current.id) : '';
+
+    const filtered = all.filter((p) => {
+      if (statusFilter && (p.status || 'draft') !== statusFilter) return false;
+      const rev = p.planning_review_status || 'none';
+      if (reviewFilter && rev !== reviewFilter) return false;
+      if (q) {
+        const hay = [
+          p.proposal_number,
+          p.title,
+          p.campaign_name,
+          p.client_name,
+          p.client?.trade_name,
+          p.client?.name,
+          p.executive?.name,
+        ].filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const summary = $('proposalsListSummary');
+    if (summary) {
+      summary.textContent = filtered.length === all.length
+        ? `(${all.length} proposta(s))`
+        : `(${filtered.length} de ${all.length} proposta(s))`;
+    }
+
+    if (!filtered.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:26px;">Nenhuma proposta encontrada para os filtros informados.</td></tr>';
+      return;
+    }
+
+    const statusInfo = {
+      draft: { label: 'Rascunho', cls: 'pl-pill-gray' },
+      sent: { label: 'Enviada', cls: 'pl-pill-blue' },
+      approved: { label: 'Aprovada', cls: 'pl-pill-green' },
+      converted: { label: 'Convertida em PI', cls: 'pl-pill-amber' },
+      rejected: { label: 'Declinada', cls: 'pl-pill-red' },
+    };
+    const revInfo = {
+      pending_review: { label: 'Aguard. Planej.', cls: 'pl-pill-purple' },
+      approved_by_planning: { label: 'Aprov. Planej.', cls: 'pl-pill-green' },
+      returned_to_executive: { label: 'Ajuste Planej.', cls: 'pl-pill-red' },
+    };
+
+    tbody.innerHTML = filtered.map((p) => {
+      const isCur = curId && String(p.id) === curId;
+      const st = statusInfo[p.status || 'draft'] || { label: p.status || 'Rascunho', cls: 'pl-pill-gray' };
+      const rv = revInfo[p.planning_review_status] || null;
+      const clientLabel = p.client_name || p.client?.trade_name || p.client?.name || 'Sem cliente';
+      const execLabel = p.executive?.name || '—';
+      const prodCount = Array.isArray(p.products) ? p.products.length : 0;
+      const netTotal = getProposalNetTotalForList(p);
+      const pis = Array.isArray(p.insertion_orders) ? p.insertion_orders : [];
+      const pisHtml = pis.length
+        ? `<div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">${pis.map((o) => `<span class="pl-pill pl-pill-green" style="font-size:10px;">PI ${esc(o.pi_number || o.id)}</span>`).join('')}</div>`
+        : '';
+
+      return `
+        <tr class="${isCur ? 'is-current' : ''}">
+          <td style="white-space:nowrap;">
+            <div style="font-weight:800;color:#0f172a;">${esc(p.proposal_number || ('#' + p.id))}</div>
+            <div style="font-size:11px;color:var(--muted);">${esc(fmtProposalDateBR(p.updated_at || p.created_at))}</div>
+          </td>
+          <td>
+            <div style="font-weight:700;color:#0f172a;">${esc(p.title || 'Sem título')}</div>
+            <div style="font-size:11.5px;color:var(--muted);">
+              ${p.campaign_name ? esc(p.campaign_name) + ' • ' : ''}${prodCount} produto(s)
+            </div>
+          </td>
+          <td>
+            <div style="font-weight:600;">${esc(clientLabel)}</div>
+            <div style="font-size:11.5px;color:var(--muted);">Exec.: ${esc(execLabel)}</div>
+          </td>
+          <td style="text-align:right;font-weight:800;white-space:nowrap;color:#0f172a;">
+            ${fmtBRL(netTotal)}
+          </td>
+          <td>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+              <span class="pl-pill ${st.cls}">${esc(st.label)}</span>
+              ${rv ? `<span class="pl-pill ${rv.cls}">${esc(rv.label)}</span>` : ''}
+            </div>
+            ${pisHtml}
+          </td>
+          <td style="text-align:right;white-space:nowrap;">
+            <div style="display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
+              <button type="button" class="btn-p btn-sm btn-amber" data-pl-edit="${p.id}">Editar</button>
+              <a href="${CFG.routes.pptxBase}/${p.id}/pptx?prices=1" class="btn-p btn-sm btn-outline" title="Baixar PPTX">PPTX</a>
+              <a href="${CFG.routes.pptxBase}/${p.id}/${PDF_LIST_SUFFIX}" target="_blank" class="btn-p btn-sm btn-outline" title="Abrir PDF">PDF</a>
+              <button type="button" class="btn-p btn-sm btn-danger" data-pl-del="${p.id}" title="Excluir proposta">Excluir</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  async function deleteProposalById(id) {
+    const target = state.proposals.find((p) => String(p.id) === String(id));
+    if (!target) return;
+    const label = target.proposal_number ? `${target.proposal_number} — ${target.title || ''}` : `#${target.id}`;
+    if (!confirm(`Excluir a proposta ${label}? Esta ação não pode ser desfeita.`)) return;
+    try {
+      await api(`${CFG.routes.deleteBase}/${target.id}`, 'DELETE');
+      state.proposals = state.proposals.filter((p) => String(p.id) !== String(target.id));
+      if (String(state.current?.id) === String(target.id)) {
+        state.current = blankProposal();
+        populateFormFromCurrent();
+      }
+      renderSavedProposalsSelect();
+      toast('Proposta excluída.');
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  $('btnToggleProposalsList')?.addEventListener('click', () => {
+    const shell = document.querySelector('.plan-shell');
+    const isOpen = shell?.classList.contains('is-list-mode');
+    setProposalsListMode(!isOpen);
+  });
+
+  $('btnListBackToEditor')?.addEventListener('click', () => setProposalsListMode(false));
+
+  $('btnListNewProposal')?.addEventListener('click', () => {
+    state.current = blankProposal();
+    renderSavedProposalsSelect();
+    populateFormFromCurrent();
+    setProposalsListMode(false);
+  });
+
+  ['propListSearch', 'propListStatusFilter', 'propListReviewFilter'].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener(id === 'propListSearch' ? 'input' : 'change', renderProposalsList);
+  });
+
+  $('proposalsListTbody')?.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('[data-pl-edit]');
+    if (editBtn) {
+      const id = editBtn.dataset.plEdit;
+      const found = state.proposals.find((p) => String(p.id) === String(id));
+      if (!found) return;
+      state.current = JSON.parse(JSON.stringify(found));
+      renderSavedProposalsSelect();
+      populateFormFromCurrent();
+      setProposalsListMode(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const delBtn = e.target.closest('[data-pl-del]');
+    if (delBtn) {
+      deleteProposalById(delBtn.dataset.plDel);
+    }
+  });
+
   // Propostas salvas / Nova / Excluir / Salvar
   $('selSavedProposal').addEventListener('change', (e) => {
     const id = e.target.value;
@@ -1535,31 +1804,26 @@
       state.current = found ? JSON.parse(JSON.stringify(found)) : blankProposal();
     }
     populateFormFromCurrent();
+    setProposalsListMode(false);
   });
 
   $('btnNewProposal').addEventListener('click', () => {
     state.current = blankProposal();
     renderSavedProposalsSelect();
     populateFormFromCurrent();
+    setProposalsListMode(false);
   });
 
   $('btnDeleteProposal').addEventListener('click', async () => {
     if (!state.current?.id) return;
-    if (!confirm(`Excluir a proposta ${state.current.proposal_number}?`)) return;
-    try {
-      await api(`${CFG.routes.deleteBase}/${state.current.id}`, 'DELETE');
-      state.proposals = state.proposals.filter((p) => String(p.id) !== String(state.current.id));
-      state.current = blankProposal();
-      renderSavedProposalsSelect();
-      populateFormFromCurrent();
-      toast('Proposta excluída.');
-    } catch (err) {
-      toast(err.message, true);
-    }
+    await deleteProposalById(state.current.id);
   });
 
   ensureStudioLinkButton();
-  ensureSaveReadySlidesButton();
+  // ensureSaveReadySlidesButton(); // Removido da tela do executivo para proteger o plano cadastrado
+  $('btnOpenProposalStudio')?.addEventListener('click', () => {
+    openProposalStudioModal(0);
+  });
 
   $('btnSaveProposal').addEventListener('click', async () => {
     try {
