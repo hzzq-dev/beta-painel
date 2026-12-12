@@ -8,6 +8,7 @@ use App\Models\PlanProductItem;
 use App\Models\PlanProductModifier;
 use App\Models\Vehicle;
 use Filament\Forms\Components\FileUpload;
+use Illuminate\Http\UploadedFile;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -16,6 +17,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 
 class PlanProductForm
@@ -234,6 +236,60 @@ class PlanProductForm
                         ->icon('heroicon-o-photo')
                         ->columns(2)
                         ->schema([
+                            FileUpload::make('pptx_source_import')
+                                ->label('Importar Slides de um Arquivo .PPTX (Opcional)')
+                                ->helperText('Ao selecionar um .pptx, extrai textos e imagens dos slides para preencher a apresentação editorial e as fotos de referência.')
+                                ->acceptedFileTypes([
+                                    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+                                    'application/zip',
+                                    '.pptx',
+                                ])
+                                ->storeFiles(false)
+                                ->live()
+                                ->afterStateUpdated(function ($state, Set $set, Get $get): void {
+                                    $file = is_array($state) ? reset($state) : $state;
+                                    if (! $file instanceof UploadedFile) {
+                                        return;
+                                    }
+                                    $vehId = $get('vehicle_id') ? (int) $get('vehicle_id') : null;
+                                    $slides = app(\App\Services\Planning\PlanPptxImporterService::class)
+                                        ->importFromUploadedFile($file, $vehId);
+                                    if ($slides === []) {
+                                        return;
+                                    }
+
+                                    $currentSynopsis = trim((string) ($get('editorial_synopsis') ?? ''));
+                                    if ($currentSynopsis === '') {
+                                        $chunks = [];
+                                        foreach (array_slice($slides, 0, 5) as $sl) {
+                                            $part = trim(implode("\n", array_filter([
+                                                $sl['title'] ?? '',
+                                                $sl['subtitle'] ?? '',
+                                                $sl['body'] ?? '',
+                                            ])));
+                                            if ($part !== '') {
+                                                $chunks[] = $part;
+                                            }
+                                        }
+                                        if ($chunks !== []) {
+                                            $set('editorial_synopsis', mb_substr(implode("\n\n", $chunks), 0, 2000));
+                                        }
+                                    }
+
+                                    $existingRefs = is_array($get('reference_images')) ? $get('reference_images') : [];
+                                    $extractedPhotos = [];
+                                    foreach ($slides as $sl) {
+                                        foreach ((array) ($sl['photos'] ?? []) as $ph) {
+                                            if (is_string($ph) && $ph !== '' && ! in_array($ph, $extractedPhotos, true)) {
+                                                $extractedPhotos[] = $ph;
+                                            }
+                                        }
+                                    }
+                                    if ($extractedPhotos !== []) {
+                                        $set('reference_images', array_values(array_unique(array_merge($existingRefs, $extractedPhotos))));
+                                    }
+                                })
+                                ->columnSpanFull(),
                             FileUpload::make('reference_images')
                                 ->label('Fotos de Referência / Mockups de Aplicação (Gera slide visual quando preenchido)')
                                 ->image()

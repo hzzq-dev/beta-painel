@@ -14,6 +14,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class PortalPlanningController extends Controller
@@ -26,6 +27,7 @@ class PortalPlanningController extends Controller
         return view('portal.planning', [
             'user' => $user,
             'isAdmin' => $user->isAdminOrManager(),
+            'initialProposalId' => $request->query('proposta'),
         ]);
     }
 
@@ -36,7 +38,13 @@ class PortalPlanningController extends Controller
 
         $vehicles = Vehicle::where('is_active', true)
             ->orderBy('name')
-            ->get(['id', 'name', 'sigla', 'group_name', 'pptx_bg_color', 'pptx_accent_color']);
+            ->get([
+                'id', 'name', 'sigla', 'group_name', 'logo_path',
+                'pptx_bg_color', 'pptx_accent_color', 'pptx_text_color', 'pptx_dark_theme',
+                'pptx_bg_image_path', 'pptx_cover_image_path',
+                'institutional_headline', 'institutional_text', 'audience_summary', 'audience_source',
+                'website_url', 'phone', 'address',
+            ]);
 
         $products = PlanProduct::with(['vehicle:id,name,sigla,group_name', 'items.vehicle:id,name', 'modifiers'])
             ->where('is_active', true)
@@ -44,14 +52,15 @@ class PortalPlanningController extends Controller
             ->orderBy('name')
             ->get();
 
-        $clients = Client::orderBy('name')->get(['id', 'name', 'trade_name']);
+        $clients = Client::orderBy('name')->get(['id', 'name', 'trade_name', 'logo_path']);
         $agencies = Agency::orderBy('name')->get(['id', 'name']);
         $executives = User::where('is_active', true)->orderBy('name')->get(['id', 'name', 'role']);
 
         $proposalsQuery = PlanProposal::with([
-            'client:id,name,trade_name',
+            'client:id,name,trade_name,logo_path',
             'agency:id,name',
             'executive:id,name',
+            'reviewer:id,name',
             'products.vehicle:id,name,sigla',
             'products.items.vehicle:id,name',
             'products.modifiers',
@@ -65,17 +74,20 @@ class PortalPlanningController extends Controller
             });
         }
 
-        $proposals = $proposalsQuery->limit(80)->get();
+        $proposals = $proposalsQuery->limit(100)->get();
 
         return response()->json([
             'vehicles' => $vehicles,
             'categories' => PlanProduct::categoryOptions(),
             'pricingModes' => PlanProduct::pricingModeOptions(),
+            'reviewStatuses' => PlanProposal::planningReviewStatusOptions(),
             'products' => $products,
             'clients' => $clients,
             'agencies' => $agencies,
             'executives' => $executives,
             'proposals' => $proposals,
+            'canReviewPlanning' => $user->isSuperAdmin() || $user->isPlanningAdmin(),
+            'storageBaseUrl' => asset('storage'),
         ]);
     }
 
@@ -87,9 +99,12 @@ class PortalPlanningController extends Controller
         $data = $request->validate([
             'id' => ['nullable', 'integer'],
             'title' => ['required', 'string', 'max:255'],
+            'cover_title' => ['nullable', 'string', 'max:255'],
+            'cover_subtitle' => ['nullable', 'string', 'max:255'],
             'campaign_name' => ['nullable', 'string', 'max:255'],
             'client_id' => ['nullable', 'integer'],
             'client_name' => ['nullable', 'string', 'max:255'],
+            'client_logo_path' => ['nullable', 'string', 'max:255'],
             'agency_id' => ['nullable', 'integer'],
             'agency_name' => ['nullable', 'string', 'max:255'],
             'executive_id' => ['nullable', 'integer'],
@@ -99,9 +114,11 @@ class PortalPlanningController extends Controller
             'valid_until' => ['nullable', 'date'],
             'billing_type' => ['required', 'in:direct,agency'],
             'discount_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'show_prices_on_product_slides' => ['nullable', 'boolean'],
             'payment_terms' => ['nullable', 'string', 'max:120'],
             'objective_briefing' => ['nullable', 'string'],
             'general_observations' => ['nullable', 'string'],
+            'custom_slides' => ['nullable', 'array'],
             'status' => ['nullable', 'in:draft,sent,approved,converted,rejected'],
             'products' => ['nullable', 'array'],
         ]);
@@ -118,6 +135,7 @@ class PortalPlanningController extends Controller
                 $proposal->sequential_number = $seq;
                 $proposal->proposal_number = 'PROP-' . $year . '-' . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
                 $proposal->created_by = $user->id;
+                $proposal->planning_review_status = 'direct';
             }
 
             $client = ! empty($data['client_id']) ? Client::find((int) $data['client_id']) : null;
@@ -125,13 +143,24 @@ class PortalPlanningController extends Controller
                 ? Agency::find((int) $data['agency_id'])
                 : null;
 
+            $logoPath = array_key_exists('client_logo_path', $data)
+                ? ($data['client_logo_path'] ?: null)
+                : ($proposal->client_logo_path ?: $client?->logo_path);
+
+            if ($client && $logoPath && empty($client->logo_path)) {
+                $client->update(['logo_path' => $logoPath]);
+            }
+
             $proposal->fill([
                 'client_id' => $client?->id,
                 'client_name' => $client ? ($client->trade_name ?: $client->name) : ($data['client_name'] ?? null),
+                'client_logo_path' => $logoPath,
                 'agency_id' => $agency?->id,
                 'agency_name' => $agency?->name ?? ($data['agency_name'] ?? null),
                 'executive_id' => ! empty($data['executive_id']) ? (int) $data['executive_id'] : ($proposal->executive_id ?: $user->id),
                 'title' => $data['title'],
+                'cover_title' => $data['cover_title'] ?? $proposal->cover_title,
+                'cover_subtitle' => $data['cover_subtitle'] ?? $proposal->cover_subtitle,
                 'campaign_name' => $data['campaign_name'] ?? null,
                 'period_label' => $data['period_label'] ?? null,
                 'start_date' => $data['start_date'] ?: null,
@@ -139,14 +168,15 @@ class PortalPlanningController extends Controller
                 'valid_until' => $data['valid_until'] ?: null,
                 'billing_type' => $data['billing_type'],
                 'discount_percent' => (float) ($data['discount_percent'] ?? 0),
+                'show_prices_on_product_slides' => (bool) ($data['show_prices_on_product_slides'] ?? false),
                 'payment_terms' => $data['payment_terms'] ?? '10 DFQ',
                 'objective_briefing' => $data['objective_briefing'] ?? null,
                 'general_observations' => $data['general_observations'] ?? null,
+                'custom_slides' => array_key_exists('custom_slides', $data) ? $data['custom_slides'] : $proposal->custom_slides,
                 'status' => $data['status'] ?? ($proposal->status ?: 'draft'),
             ]);
             $proposal->save();
 
-            // Recria produtos/itens/modificadores da proposta
             $proposal->products()->each(function ($p) {
                 $p->items()->delete();
                 $p->modifiers()->delete();
@@ -210,9 +240,10 @@ class PortalPlanningController extends Controller
             $proposal->recalculateTotals();
 
             return $proposal->fresh([
-                'client:id,name,trade_name',
+                'client:id,name,trade_name,logo_path',
                 'agency:id,name',
                 'executive:id,name',
+                'reviewer:id,name',
                 'products.vehicle:id,name,sigla',
                 'products.items.vehicle:id,name',
                 'products.modifiers',
@@ -222,6 +253,55 @@ class PortalPlanningController extends Controller
 
         return response()->json([
             'proposal' => $proposal,
+        ]);
+    }
+
+    public function sendToPlanning(Request $request, PlanProposal $proposal): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->canAccessPlanning(), 403);
+
+        $data = $request->validate([
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $proposal->update([
+            'planning_review_status' => 'pending_review',
+            'sent_to_planning_at' => now(),
+            'executive_request_notes' => $data['notes'] ?? $proposal->executive_request_notes,
+        ]);
+
+        return response()->json([
+            'proposal' => $proposal->fresh([
+                'client:id,name,trade_name,logo_path',
+                'agency:id,name',
+                'executive:id,name',
+                'reviewer:id,name',
+                'products.vehicle:id,name,sigla',
+                'products.items.vehicle:id,name',
+                'products.modifiers',
+                'insertionOrders:id,plan_proposal_id,pi_number,vehicle_id',
+            ]),
+        ]);
+    }
+
+    public function uploadAsset(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user && $user->canAccessPlanning(), 403);
+
+        $request->validate([
+            'file' => ['required', 'image', 'max:8192'],
+            'kind' => ['nullable', 'in:client_logo,slide_photo'],
+        ]);
+
+        $kind = $request->input('kind', 'slide_photo');
+        $dir = $kind === 'client_logo' ? 'planning/client-logos' : 'planning/slide-photos';
+        $path = $request->file('file')->store($dir, 'public');
+
+        return response()->json([
+            'path' => $path,
+            'url' => Storage::disk('public')->url($path),
         ]);
     }
 
@@ -248,11 +328,21 @@ class PortalPlanningController extends Controller
         $user = $request->user();
         abort_unless($user && $user->canAccessPlanning(), 403);
 
+        $forceSystem = $request->query('source') === 'system';
         $includePrices = $request->query('prices', '1') !== '0';
-        $binary = $exporter->exportBinary($proposal, $includePrices);
 
-        $suffix = $includePrices ? '' : '-sem-valores';
-        $filename = preg_replace('/[^A-Za-z0-9._-]+/', '-', $proposal->proposal_number . '-' . $proposal->title . $suffix) . '.pptx';
+        $proposal->increment('pptx_downloaded_count');
+        $proposal->forceFill(['last_pptx_downloaded_at' => now()])->saveQuietly();
+
+        if (! $forceSystem && $proposal->hasRevisedPptx()) {
+            $abs = storage_path('app/public/' . ltrim((string) $proposal->revised_pptx_path, '/'));
+            $binary = file_get_contents($abs);
+            $filename = $proposal->revised_pptx_original_name ?: ($proposal->proposal_number . '-revisado.pptx');
+        } else {
+            $binary = $exporter->exportBinary($proposal, $includePrices);
+            $suffix = $includePrices ? '' : '-sem-valores';
+            $filename = preg_replace('/[^A-Za-z0-9._-]+/', '-', $proposal->proposal_number . '-' . $proposal->title . $suffix) . '.pptx';
+        }
 
         return response($binary, 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
@@ -276,6 +366,143 @@ class PortalPlanningController extends Controller
                 'vehicle_name' => $o->vehicle?->name ?: '—',
                 'edit_url' => route('portal.orders.edit', $o->id),
             ])->values(),
+        ]);
+    }
+
+    public function exportPdf(\Illuminate\Http\Request $request, \App\Models\PlanProposal $proposal)
+    {
+        $proposal->loadMissing([
+            'client',
+            'agency',
+            'executive',
+            'products.vehicle',
+            'products.items.vehicle',
+            'products.modifiers',
+        ]);
+
+        $includePrices = filter_var($request->query('prices', '1'), FILTER_VALIDATE_BOOLEAN);
+        $vehicles = \App\Models\Vehicle::all()->keyBy('id');
+        $slides = is_array($proposal->custom_slides) ? $proposal->custom_slides : [];
+        $activeSlides = array_values(array_filter(
+            $slides,
+            fn ($s) => is_array($s) && (($s['enabled'] ?? true) !== false)
+        ));
+
+        return response()->view('portal.planning-pdf', [
+            'proposal' => $proposal,
+            'includePrices' => $includePrices,
+            'vehicles' => $vehicles,
+            'activeSlides' => $activeSlides,
+        ]);
+    }
+
+    public function importPptx(\Illuminate\Http\Request $request, \App\Services\Planning\PlanPptxImporterService $importer)
+    {
+        $request->validate([
+            'pptx_file' => ['required', 'file', 'mimes:pptx,zip', 'max:51200'],
+            'vehicle_id' => ['nullable', 'integer'],
+        ]);
+
+        $vehicleId = $request->filled('vehicle_id') ? (int) $request->input('vehicle_id') : null;
+        $slides = $importer->importFromUploadedFile($request->file('pptx_file'), $vehicleId);
+
+        if ($slides === []) {
+            return response()->json([
+                'message' => 'Não foi possível extrair lâminas deste arquivo .pptx.',
+            ], 422);
+        }
+
+        return response()->json([
+            'slides' => $slides,
+            'count' => count($slides),
+        ]);
+    }
+
+    public function studio(?\App\Models\PlanProduct $planProduct = null)
+    {
+        $products = \App\Models\PlanProduct::with(['vehicle', 'items', 'modifiers'])
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        $vehicles = \App\Models\Vehicle::orderBy('name')->get();
+
+        return view('portal.plan-studio', [
+            'products' => $products,
+            'vehicles' => $vehicles,
+            'selectedProduct' => $planProduct ?? $products->first(),
+        ]);
+    }
+
+    public function saveStudioReadySlides(\Illuminate\Http\Request $request)
+    {
+        $data = $request->validate([
+            'plan_product_id' => ['required', 'integer', 'exists:plan_products,id'],
+            'slides' => ['required', 'array'],
+            'slides.*.title' => ['nullable', 'string', 'max:255'],
+            'slides.*.subtitle' => ['nullable', 'string', 'max:255'],
+            'slides.*.body' => ['nullable', 'string'],
+            'slides.*.layout' => ['nullable', 'string', 'max:64'],
+            'slides.*.background_image' => ['nullable', 'string', 'max:500'],
+            'slides.*.canvas_json' => ['nullable'],
+            'slides.*.image_data_url' => ['nullable', 'string'],
+        ]);
+
+        $product = \App\Models\PlanProduct::findOrFail($data['plan_product_id']);
+        $savedSlides = [];
+        $refImages = [];
+
+        foreach ($data['slides'] as $idx => $s) {
+            $imgPath = $s['background_image'] ?? null;
+
+            if (! empty($s['image_data_url']) && preg_match('/^data:image\/(png|jpeg|jpg|webp);base64,/i', $s['image_data_url'], $m)) {
+                $ext = strtolower($m[1]) === 'jpeg' ? 'jpg' : strtolower($m[1]);
+                $raw = base64_decode(preg_replace('/^data:image\/[a-z0-9+]+;base64,/i', '', $s['image_data_url']));
+                if ($raw !== false && strlen($raw) > 20) {
+                    $fileName = 'plan-ready-slides/plan-' . $product->id . '-s' . ($idx + 1) . '-' . uniqid() . '.' . $ext;
+                    \Illuminate\Support\Facades\Storage::disk('public')->put($fileName, $raw);
+                    $imgPath = $fileName;
+                }
+            }
+
+            if ($imgPath) {
+                $refImages[] = $imgPath;
+            }
+
+            $canvasJson = $s['canvas_json'] ?? null;
+            if (is_string($canvasJson)) {
+                $decoded = json_decode($canvasJson, true);
+                if (json_last_error() === JSON_ERROR_NONE) {
+                    $canvasJson = $decoded;
+                }
+            }
+
+            $savedSlides[] = [
+                'type' => 'custom',
+                'enabled' => true,
+                'layout' => $s['layout'] ?? 'canvas_16_9',
+                'title' => $s['title'] ?? ('Lâmina ' . ($idx + 1)),
+                'subtitle' => $s['subtitle'] ?? '',
+                'body' => $s['body'] ?? '',
+                'background_image' => $imgPath,
+                'photos' => $imgPath ? [$imgPath] : [],
+                'canvas_json' => $canvasJson,
+                'text_boxes' => [],
+            ];
+        }
+
+        $product->ready_slides = $savedSlides;
+        if (! empty($refImages)) {
+            $product->reference_images = array_values(array_unique(array_merge($refImages, $product->reference_images ?? [])));
+        }
+        $product->save();
+
+        return response()->json([
+            'ok' => true,
+            'plan_product_id' => $product->id,
+            'ready_slides' => $product->ready_slides,
+            'reference_images' => $product->reference_images,
         ]);
     }
 }

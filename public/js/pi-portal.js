@@ -636,17 +636,26 @@
           ? `<strong>Valor Fechado</strong> • <strong style="color:var(--success);">${fmtBRL(total)}</strong>`
           : `<strong>${(l.dias || []).length}</strong> inser. • <strong style="color:var(--success);">${fmtBRL(total)}</strong>`);
 
+      const isCollapsed = Boolean(l._collapsed);
+      const nomeResumo = (l.peca || l.aproveitamento || '').trim();
+      const tituloExtra = nomeResumo ? ` <span style="font-weight:500;color:#475569;">— ${esc(nomeResumo)}</span>` : '';
+
       const card = document.createElement('div');
-      card.className = 'linha-card';
-      card.innerHTML = `
-        <div class="linha-top">
-          <strong>Peça #${idx + 1}</strong>
-          <div style="display:flex; align-items:center; gap:8px;">
+      card.className = 'linha-card' + (isCollapsed ? ' is-collapsed' : '');
+      card.innerHTML = \`
+        <div class="linha-top" data-toggle-peca-header="${idx}" style="cursor:pointer;user-select:none;${isCollapsed ? 'margin-bottom:0;' : ''}">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;">
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:#f1f5f9;color:#334155;font-size:11px;flex-shrink:0;">${isCollapsed ? '▸' : '▾'}</span>
+            <strong style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Peça #${idx + 1}${tituloExtra}</strong>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
             <span data-line-summary="${idx}">${summaryHtml}</span>
-            ${pi.linhas.length > 1 ? `<button type="button" class="btn btn-sm btn-danger" data-rm-linha="${idx}">Remover</button>` : ''}
+            <button type="button" class="btn btn-sm btn-outline" data-toggle-peca="${idx}">${isCollapsed ? 'Expandir' : 'Recolher'}</button>
+            ${pi.linhas.length > 1 ? \`<button type="button" class="btn btn-sm btn-danger" data-rm-linha="${idx}">Remover</button>\` : ''}
           </div>
         </div>
-        <div class="grid grid-3">
+        <div class="peca-collapse-body${isCollapsed ? ' hidden' : ''}">
+          <div class="grid grid-3">
           <div class="field"><label>Peça</label><input data-lf="${idx}:peca" type="text" value="${esc(l.peca)}" placeholder="Ex: Banner Campanha, Institucional" /></div>
           <div class="field">
             <label>Aproveitamento Comercial</label>
@@ -669,8 +678,9 @@
           <div class="field"><label>Colocação</label><input data-lf="${idx}:colocacao" type="text" value="${esc(l.colocacao)}" /></div>
           <div class="field"><label>${priceLabel}</label><input data-lf="${idx}:custoUnitario" type="number" min="0" step="0.01" value="${l.custoUnitario}" /></div>
         </div>
-        ${bottomSection}
-      `;
+          ${bottomSection}
+        </div>
+      \`;
       container.appendChild(card);
     });
 
@@ -1652,7 +1662,7 @@
       dataInicio: firstTipo !== 'insercao' ? (pi.inicio || range.start) : '',
       dataFim: firstTipo !== 'insercao' ? (pi.termino || range.end) : '',
       custoUnitario: firstAp ? firstAp.valor : 0,
-      dias: []
+      dias: [], _collapsed: false
     });
     syncDatesFromLines();
     renderLinhas();
@@ -1671,6 +1681,15 @@
   }
 
   $('edLinhasContainer').addEventListener('click', (e) => {
+    const togglePecaEl = e.target.closest('[data-toggle-peca]') || e.target.closest('[data-toggle-peca-header]');
+    if (togglePecaEl && !e.target.closest('[data-rm-linha]')) {
+      const pIdx = Number(togglePecaEl.dataset.togglePeca ?? togglePecaEl.dataset.togglePecaHeader);
+      if (pi.linhas[pIdx]) {
+        pi.linhas[pIdx]._collapsed = !pi.linhas[pIdx]._collapsed;
+        renderLinhas();
+      }
+      return;
+    }
     const dayBtn = e.target.closest('[data-day]');
     if (dayBtn) {
       const [i, d] = dayBtn.dataset.day.split(':').map(Number);

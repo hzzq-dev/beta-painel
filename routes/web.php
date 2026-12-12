@@ -57,11 +57,17 @@ Route::middleware(['auth'])->group(function () {
 
 Route::middleware(['auth'])->group(function () {
     Route::get('/planejamento', [\App\Http\Controllers\PortalPlanningController::class, 'index'])->name('portal.planning.index');
+    Route::get('/planejamento/estudio/{planProduct?}', [\App\Http\Controllers\PortalPlanningController::class, 'studio'])->name('portal.planning.studio');
+    Route::post('/api/portal/planejamento/estudio/salvar', [\App\Http\Controllers\PortalPlanningController::class, 'saveStudioReadySlides'])->name('portal.planning.api.studio.save');
     Route::get('/api/portal/planejamento/bootstrap', [\App\Http\Controllers\PortalPlanningController::class, 'bootstrap'])->name('portal.planning.api.bootstrap');
     Route::post('/api/portal/planejamento/propostas', [\App\Http\Controllers\PortalPlanningController::class, 'saveProposal'])->name('portal.planning.api.save');
     Route::delete('/api/portal/planejamento/propostas/{proposal}', [\App\Http\Controllers\PortalPlanningController::class, 'deleteProposal'])->name('portal.planning.api.delete');
     Route::get('/planejamento/propostas/{proposal}/pptx', [\App\Http\Controllers\PortalPlanningController::class, 'exportPptx'])->name('portal.planning.pptx');
+    Route::get('/planejamento/propostas/{proposal}/pdf', [\App\Http\Controllers\PortalPlanningController::class, 'exportPdf'])->name('portal.planning.pdf');
     Route::post('/api/portal/planejamento/propostas/{proposal}/converter-pis', [\App\Http\Controllers\PortalPlanningController::class, 'convertToPis'])->name('portal.planning.api.convert');
+    Route::post('/api/portal/planejamento/propostas/{proposal}/enviar-planejamento', [\App\Http\Controllers\PortalPlanningController::class, 'sendToPlanning'])->name('portal.planning.api.send_review');
+    Route::post('/api/portal/planejamento/upload-asset', [\App\Http\Controllers\PortalPlanningController::class, 'uploadAsset'])->name('portal.planning.api.upload_asset');
+    Route::post('/api/portal/planejamento/importar-pptx', [\App\Http\Controllers\PortalPlanningController::class, 'importPptx'])->name('portal.planning.api.import_pptx');
 });
 
 Route::middleware(['web', 'auth'])->get('/admin/price-tables/{priceTable}/pdf', [\App\Http\Controllers\PriceTablePdfController::class, 'show'])->name('admin.price-tables.pdf');

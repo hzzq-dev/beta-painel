@@ -98,8 +98,94 @@
 
         <div class="editor-left no-print">
 
-          <div class="card">
-            <div class="card-header">
+          
+<style>
+  .pi-admin-tabs-card {
+    grid-column: 1 / -1;
+    background: #fff;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 14px;
+    padding: 16px 18px 18px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  }
+  .pi-admin-tabs-wrap {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 16px;
+  }
+  .pi-admin-tabs-bar {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 4px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  .pi-admin-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #64748b;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 7px 14px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: all .15s ease;
+    white-space: nowrap;
+  }
+  .pi-admin-tab-btn:hover {
+    color: #0f172a;
+    background: rgba(255, 255, 255, 0.6);
+  }
+  .pi-admin-tab-btn.active {
+    background: #ffffff;
+    color: #d97706;
+    border-color: rgba(226, 232, 240, 0.9);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  }
+  .pi-admin-tab-btn svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+  }
+  .pi-admin-pane.hidden {
+    display: none !important;
+  }
+</style>
+
+<div class="pi-admin-tabs-card">
+  <div class="pi-admin-tabs-wrap">
+    <div class="pi-admin-tabs-bar" role="tablist" aria-label="Etapas do Pedido de Inserção">
+      <button type="button" class="pi-admin-tab-btn active" data-pi-tab="veiculo" role="tab" aria-selected="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 7.5l16.5-4.125M12 6.75c-2.708 0-5.363.224-7.948.655C2.999 7.58 2.25 8.507 2.25 9.574v9.176A2.25 2.25 0 004.5 21h15a2.25 2.25 0 002.25-2.25V9.574c0-1.067-.75-1.994-1.802-2.169A48.329 48.329 0 0012 6.75z"/></svg>
+        <span>Veículo &amp; Logo</span>
+      </button>
+
+      <button type="button" class="pi-admin-tab-btn" data-pi-tab="identificacao" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"/></svg>
+        <span>Identificação da PI &amp; Período</span>
+      </button>
+
+      <button type="button" class="pi-admin-tab-btn" data-pi-tab="modalidade" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 21h19.5m-18-18v18m10.5-18v18m6-13.5V21M6.75 6.75h.75m-.75 3h.75m-.75 3h.75m3-6h.75m-.75 3h.75m-.75 3h.75M6.75 21v-3.375c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21M3 3h12m-.75 4.5H21"/></svg>
+        <span>Modalidade Comercial</span>
+      </button>
+
+      <button type="button" class="pi-admin-tab-btn" data-pi-tab="cliente" role="tab" aria-selected="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>
+        <span>Cliente</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="pi-admin-pane" data-pi-pane="veiculo">
+<div class="card-header">
               <div style="display:flex; align-items:center; gap:6px;">
                 <span class="card-title">1. Veículo &amp; Logo</span>
                 @if (! $isAdmin)
@@ -141,10 +227,10 @@
                 @endif
               </div>
             </div>
-          </div>
+  </div>
 
-          <div class="card">
-            <div class="card-header">
+  <div class="pi-admin-pane hidden" data-pi-pane="identificacao">
+<div class="card-header">
               <span class="card-title">2. Identificação da PI &amp; Período</span>
             </div>
             <div class="grid grid-3">
@@ -205,10 +291,10 @@
                 <input id="edTermino" type="date" />
               </div>
             </div>
-          </div>
+  </div>
 
-          <div class="card">
-            <div class="card-header">
+  <div class="pi-admin-pane hidden" data-pi-pane="modalidade">
+<div class="card-header">
               <span class="card-title">3. Modalidade Comercial</span>
               <div class="segmented">
                 <button type="button" id="btnModDireto" class="active">Direto</button>
@@ -235,10 +321,10 @@
             <div id="edMsgDireto" style="font-size:11.5px; color:var(--text-muted);">
               Venda direta sem intermediação de agência (desconto padrão zerado, editável na seção 6).
             </div>
-          </div>
+  </div>
 
-          <div class="card">
-            <div class="card-header">
+  <div class="pi-admin-pane hidden" data-pi-pane="cliente">
+<div class="card-header">
               <div style="display:flex; align-items:center; gap:6px;">
                 <span class="card-title">4. Cliente</span>
                 <span id="edCliCodigoBadge" class="badge">#00</span>
@@ -291,7 +377,30 @@
               <div class="field"><label for="edCliEmailNf">E-mail Entrega NF/F</label><input id="edCliEmailNf" type="text" /></div>
               <div class="field"><label for="edCliEmailCob">E-mail Cobrança</label><input id="edCliEmailCob" type="text" /></div>
             </div>
-          </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const tabBtns = document.querySelectorAll('.pi-admin-tab-btn');
+  const tabPanes = document.querySelectorAll('.pi-admin-pane');
+
+  tabBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const target = btn.getAttribute('data-pi-tab');
+      tabBtns.forEach(function (b) {
+        const isActive = b === btn;
+        b.classList.toggle('active', isActive);
+        b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
+      tabPanes.forEach(function (pane) {
+        pane.classList.toggle('hidden', pane.getAttribute('data-pi-pane') !== target);
+      });
+    });
+  });
+})();
+</script>
+
 
           <div class="card card-full">
             <div class="card-header">

@@ -14,6 +14,7 @@ class Client extends Model
         'birth_date',
         'name',
         'trade_name',
+        'logo_path',
         'state_registration',
         'municipal_registration',
         'contact_name',

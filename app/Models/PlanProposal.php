@@ -17,11 +17,14 @@ class PlanProposal extends Model
         'reference_year',
         'client_id',
         'client_name',
+        'client_logo_path',
         'agency_id',
         'agency_name',
         'executive_id',
         'created_by',
         'title',
+        'cover_title',
+        'cover_subtitle',
         'campaign_name',
         'period_label',
         'start_date',
@@ -29,13 +32,26 @@ class PlanProposal extends Model
         'valid_until',
         'billing_type',
         'discount_percent',
+        'show_prices_on_product_slides',
         'payment_terms',
         'objective_briefing',
         'general_observations',
+        'custom_slides',
         'gross_total',
         'modifiers_total',
         'net_total',
         'status',
+        'planning_review_status',
+        'sent_to_planning_at',
+        'reviewed_by',
+        'reviewed_at',
+        'executive_request_notes',
+        'planning_feedback_notes',
+        'revised_pptx_path',
+        'revised_pptx_original_name',
+        'revised_pptx_uploaded_at',
+        'pptx_downloaded_count',
+        'last_pptx_downloaded_at',
         'approved_at',
         'converted_at',
     ];
@@ -49,9 +65,16 @@ class PlanProposal extends Model
             'end_date' => 'date',
             'valid_until' => 'date',
             'discount_percent' => 'decimal:2',
+            'show_prices_on_product_slides' => 'boolean',
+            'custom_slides' => 'array',
             'gross_total' => 'decimal:2',
             'modifiers_total' => 'decimal:2',
             'net_total' => 'decimal:2',
+            'sent_to_planning_at' => 'datetime',
+            'reviewed_at' => 'datetime',
+            'revised_pptx_uploaded_at' => 'datetime',
+            'pptx_downloaded_count' => 'integer',
+            'last_pptx_downloaded_at' => 'datetime',
             'approved_at' => 'datetime',
             'converted_at' => 'datetime',
         ];
@@ -77,6 +100,11 @@ class PlanProposal extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
     public function products(): HasMany
     {
         return $this->hasMany(PlanProposalProduct::class)->orderBy('sort_order')->orderBy('id');
@@ -96,6 +124,22 @@ class PlanProposal extends Model
             'converted' => 'Convertida em PI(s)',
             'rejected' => 'Declinada',
         ];
+    }
+
+    public static function planningReviewStatusOptions(): array
+    {
+        return [
+            'direct' => 'Direto (Sem Planejamento)',
+            'pending_review' => 'Esperando Aprovação',
+            'approved_by_planning' => 'Aprovada pelo Planejamento',
+            'returned_to_executive' => 'Devolvida com Observações',
+        ];
+    }
+
+    public function hasRevisedPptx(): bool
+    {
+        return filled($this->revised_pptx_path)
+            && is_file(storage_path('app/public/' . ltrim((string) $this->revised_pptx_path, '/')));
     }
 
     public static function nextSequenceForYear(int $year): int
