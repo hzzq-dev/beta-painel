@@ -9,6 +9,7 @@ use PhpOffice\PhpPresentation\DocumentLayout;
 use PhpOffice\PhpPresentation\IOFactory;
 use PhpOffice\PhpPresentation\PhpPresentation;
 use PhpOffice\PhpPresentation\Shape\Drawing\File as DrawingFile;
+use PhpOffice\PhpPresentation\Shape\Hyperlink;
 use PhpOffice\PhpPresentation\Slide;
 use PhpOffice\PhpPresentation\Style\Alignment;
 use PhpOffice\PhpPresentation\Style\Border;
@@ -24,8 +25,12 @@ class PlanPptxExporterService
     /** @var array<int, string> */
     private array $tempFiles = [];
 
+    /** @var array<string, array{origName: string, prst: string, adj?: int, srcRect?: array<string, int>}> */
+    private array $pendingImageMasks = [];
+
     public function exportBinary(PlanProposal $proposal, bool $includePrices = true): string
     {
+        $this->pendingImageMasks = [];
         $this->fontHeading = PlanFont::familyForRole('heading', 'Montserrat');
         $this->fontCondensed = PlanFont::familyForRole('condensed', 'Roboto Condensed');
         $this->fontBody = PlanFont::familyForRole('body', 'Avant Garde Md BT');
@@ -125,6 +130,10 @@ class PlanPptxExporterService
         $tmpFile = tempnam(sys_get_temp_dir(), 'plan_pptx_');
         $writer = IOFactory::createWriter($ppt, 'PowerPoint2007');
         $writer->save($tmpFile);
+        if ($this->pendingImageMasks !== []) {
+            $this->applyPendingImageMasksToPptx($tmpFile);
+            $this->pendingImageMasks = [];
+        }
         $binary = (string) file_get_contents($tmpFile);
         @unlink($tmpFile);
 
@@ -1168,8 +1177,19 @@ class PlanPptxExporterService
         $pw = max(4, (int) round($w * $scale));
         $ph = max(4, (int) round($h * $scale));
 
+        $maskKey = strtolower(trim((string) ($obj['studioMask'] ?? 'none')));
+        $maskSpec = $this->resolveStudioImageMaskSpec($maskKey, $pw, $ph, $px, $py);
+
         $shape = new DrawingFile();
-        $shape->setName(basename($safe));
+        $origShapeName = basename($safe);
+        if ($maskSpec !== null) {
+            $markerName = '__STUDIO_MASK_' . (count($this->pendingImageMasks) + 1) . '__';
+            $shape->setName($markerName);
+            $maskSpec['origName'] = $origShapeName;
+            $this->pendingImageMasks[$markerName] = $maskSpec;
+        } else {
+            $shape->setName($origShapeName);
+        }
         $shape->setPath($safe);
         if (method_exists($shape, 'setResizeProportional')) {
             $shape->setResizeProportional(false);
@@ -1181,7 +1201,176 @@ class PlanPptxExporterService
             $shape->setRotation((int) round($angle));
         }
 
+        $imgLink = $this->normalizeStudioUrl(is_string($obj['studioLink'] ?? null) ? $obj['studioLink'] : null);
+        if ($imgLink && method_exists($shape, 'setHyperlink')) {
+            $hl = new Hyperlink();
+            $hl->setUrl($imgLink)->setTooltip($imgLink);
+            $shape->setHyperlink($hl);
+        }
+
         $slide->addShape($shape);
+    }
+
+    /**
+     * @return array{prst: string, adj?: int, srcRect?: array<string, int>}|null
+     */
+    private function resolveStudioImageMaskSpec(string $maskKey, int &$pw, int &$ph, int &$px, int &$py): ?array
+    {
+        if ($maskKey === '' || $maskKey === 'none') {
+            return null;
+        }
+
+        if ($maskKey === 'circle') {
+            $origW = max(1, $pw);
+            $origH = max(1, $ph);
+            $side = min($origW, $origH);
+            $px += (int) round(($origW - $side) / 2);
+            $py += (int) round(($origH - $side) / 2);
+            $srcRect = [];
+            if ($origW > $origH) {
+                $crop = (int) round((($origW - $origH) / (2 * $origW)) * 100000);
+                if ($crop > 0) {
+                    $srcRect = ['l' => $crop, 'r' => $crop];
+                }
+            } elseif ($origH > $origW) {
+                $crop = (int) round((($origH - $origW) / (2 * $origH)) * 100000);
+                if ($crop > 0) {
+                    $srcRect = ['t' => $crop, 'b' => $crop];
+                }
+            }
+            $pw = $side;
+            $ph = $side;
+            $spec = ['prst' => 'ellipse'];
+            if ($srcRect !== []) {
+                $spec['srcRect'] = $srcRect;
+            }
+            return $spec;
+        }
+
+        return match ($maskKey) {
+            'rounded' => ['prst' => 'roundRect', 'adj' => 14000],
+            'pill' => ['prst' => 'roundRect', 'adj' => 50000],
+            'oval' => ['prst' => 'ellipse'],
+            'triangle' => ['prst' => 'triangle'],
+            'diamond' => ['prst' => 'diamond'],
+            'hexagon' => ['prst' => 'hexagon'],
+            'star' => ['prst' => 'star5'],
+            'parallelogram' => ['prst' => 'parallelogram'],
+            default => null,
+        };
+    }
+
+    private function applyPendingImageMasksToPptx(string $pptxFile): void
+    {
+        if (! class_exists(\ZipArchive::class) || ! class_exists(\DOMDocument::class)) {
+            return;
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($pptxFile) !== true) {
+            return;
+        }
+
+        $nsP = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+        $nsA = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = $zip->getNameIndex($i);
+            if (! is_string($name) || ! preg_match('#^ppt/slides/slide\d+\.xml$#', $name)) {
+                continue;
+            }
+
+            $xml = $zip->getFromIndex($i);
+            if (! is_string($xml) || strpos($xml, '__STUDIO_MASK_') === false) {
+                continue;
+            }
+
+            $dom = new \DOMDocument('1.0', 'UTF-8');
+            $dom->preserveWhiteSpace = true;
+            $dom->formatOutput = false;
+            if (! @$dom->loadXML($xml)) {
+                continue;
+            }
+
+            $xpath = new \DOMXPath($dom);
+            $xpath->registerNamespace('p', $nsP);
+            $xpath->registerNamespace('a', $nsA);
+
+            $changed = false;
+            $pics = $xpath->query('//p:pic');
+            if ($pics instanceof \DOMNodeList) {
+                foreach ($pics as $pic) {
+                    if (! $pic instanceof \DOMElement) {
+                        continue;
+                    }
+                    $cNvPr = $xpath->query('./p:nvPicPr/p:cNvPr', $pic)?->item(0);
+                    if (! $cNvPr instanceof \DOMElement) {
+                        continue;
+                    }
+                    $marker = $cNvPr->getAttribute('name');
+                    if (! isset($this->pendingImageMasks[$marker])) {
+                        continue;
+                    }
+
+                    $meta = $this->pendingImageMasks[$marker];
+                    $cNvPr->setAttribute('name', $meta['origName']);
+
+                    // 1. Trocar geometria <a:prstGeom prst="...">
+                    $prstGeom = $xpath->query('./p:spPr/a:prstGeom', $pic)?->item(0);
+                    if ($prstGeom instanceof \DOMElement) {
+                        $prstGeom->setAttribute('prst', $meta['prst']);
+                        if (isset($meta['adj'])) {
+                            $avLst = $xpath->query('./a:avLst', $prstGeom)?->item(0);
+                            if (! $avLst instanceof \DOMElement) {
+                                $avLst = $dom->createElementNS($nsA, 'a:avLst');
+                                $prstGeom->appendChild($avLst);
+                            }
+                            while ($avLst->firstChild) {
+                                $avLst->removeChild($avLst->firstChild);
+                            }
+                            $gd = $dom->createElementNS($nsA, 'a:gd');
+                            $gd->setAttribute('name', 'adj');
+                            $gd->setAttribute('fmla', 'val ' . (int) $meta['adj']);
+                            $avLst->appendChild($gd);
+                        }
+                    }
+
+                    // 2. Recorte não-destrutivo <a:srcRect> (para Círculo perfeito sem deformar)
+                    if (! empty($meta['srcRect']) && is_array($meta['srcRect'])) {
+                        $blipFill = $xpath->query('./p:blipFill', $pic)?->item(0);
+                        if ($blipFill instanceof \DOMElement) {
+                            $existingSrcRect = $xpath->query('./a:srcRect', $blipFill)?->item(0);
+                            if ($existingSrcRect instanceof \DOMNode) {
+                                $blipFill->removeChild($existingSrcRect);
+                            }
+                            $srcRectEl = $dom->createElementNS($nsA, 'a:srcRect');
+                            foreach (['l', 't', 'r', 'b'] as $edge) {
+                                if (isset($meta['srcRect'][$edge]) && $meta['srcRect'][$edge] > 0) {
+                                    $srcRectEl->setAttribute($edge, (string) (int) $meta['srcRect'][$edge]);
+                                }
+                            }
+                            $stretchEl = $xpath->query('./a:stretch', $blipFill)?->item(0);
+                            if ($stretchEl instanceof \DOMNode) {
+                                $blipFill->insertBefore($srcRectEl, $stretchEl);
+                            } else {
+                                $blipFill->appendChild($srcRectEl);
+                            }
+                        }
+                    }
+
+                    $changed = true;
+                }
+            }
+
+            if ($changed) {
+                $savedXml = $dom->saveXML();
+                if (is_string($savedXml) && $savedXml !== '') {
+                    $zip->addFromString($name, $savedXml);
+                }
+            }
+        }
+
+        $zip->close();
     }
 
     private function renderStudioRectObject(Slide $slide, array $obj, float $scale): void
@@ -1214,6 +1403,13 @@ class PlanPptxExporterService
         $angle = (float) ($obj['angle'] ?? 0);
         if (abs($angle) > 0.1 && method_exists($shape, 'setRotation')) {
             $shape->setRotation((int) round($angle));
+        }
+
+        $rectLink = $this->normalizeStudioUrl(is_string($obj['studioLink'] ?? null) ? $obj['studioLink'] : null);
+        if ($rectLink && method_exists($shape, 'setHyperlink')) {
+            $hl = new Hyperlink();
+            $hl->setUrl($rectLink)->setTooltip($rectLink);
+            $shape->setHyperlink($hl);
         }
     }
 
@@ -1261,6 +1457,7 @@ class PlanPptxExporterService
         $baseUnderline = ! empty($obj['underline']);
         $baseStrike = ! empty($obj['linethrough']);
         $baseColor = $this->cssColorToArgb(is_string($obj['fill'] ?? null) ? $obj['fill'] : '#FFFFFF', $opacity) ?? 'FFFFFFFF';
+        $baseLink = $this->normalizeStudioUrl(is_string($obj['studioLink'] ?? null) ? $obj['studioLink'] : null);
 
         $alignMap = [
             'center' => Alignment::HORIZONTAL_CENTER,
@@ -1297,6 +1494,11 @@ class PlanPptxExporterService
                 if ($baseStrike && method_exists($f, 'setStrikethrough')) {
                     $f->setStrikethrough(true);
                 }
+                if ($baseLink && method_exists($run, 'setHyperlink')) {
+                    $hl = new Hyperlink();
+                    $hl->setUrl($baseLink)->setTooltip($baseLink);
+                    $run->setHyperlink($hl);
+                }
                 continue;
             }
 
@@ -1317,6 +1519,9 @@ class PlanPptxExporterService
                     'color' => isset($cs['fill']) && is_string($cs['fill'])
                         ? ($this->cssColorToArgb($cs['fill'], $opacity) ?? $baseColor)
                         : $baseColor,
+                    'link' => array_key_exists('studioLink', $cs)
+                        ? $this->normalizeStudioUrl(is_string($cs['studioLink']) ? $cs['studioLink'] : null)
+                        : $baseLink,
                 ];
                 $sig = json_encode($segStyle);
                 $lastIdx = count($segments) - 1;
@@ -1342,6 +1547,11 @@ class PlanPptxExporterService
                 if ($st['strike'] && method_exists($f, 'setStrikethrough')) {
                     $f->setStrikethrough(true);
                 }
+                if (! empty($st['link']) && method_exists($run, 'setHyperlink')) {
+                    $hl = new Hyperlink();
+                    $hl->setUrl($st['link'])->setTooltip($st['link']);
+                    $run->setHyperlink($hl);
+                }
             }
         }
 
@@ -1349,6 +1559,27 @@ class PlanPptxExporterService
         if (abs($angle) > 0.1 && method_exists($shape, 'setRotation')) {
             $shape->setRotation((int) round($angle));
         }
+    }
+
+    private function normalizeStudioUrl(?string $raw): ?string
+    {
+        if (! is_string($raw)) {
+            return null;
+        }
+        $url = trim($raw);
+        if ($url === '') {
+            return null;
+        }
+        if (preg_match('/^(javascript|data|vbscript):/i', $url)) {
+            return null;
+        }
+        if (preg_match('/^(https?:|mailto:|tel:)/i', $url)) {
+            return $url;
+        }
+        if (preg_match('/^[^\s@]+@[^\s@]+\.[^\s@]+$/', $url)) {
+            return 'mailto:' . $url;
+        }
+        return 'https://' . ltrim($url, '/');
     }
 
     private function normalizeStudioFontFamily(string $raw): string

@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+  <title>Estúdio Visual 16:9 — Rede Pampa</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@400;500;600;700;800&family=Roboto+Condensed:wght@400;500;700&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
+  <link rel="stylesheet" href="{{ asset('css/plan-studio.css') }}?v={{ filemtime(public_path('css/plan-studio.css')) }}" />
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-left">
+      <a href="{{ route('portal.planning.index') }}" class="btn">← Propostas</a>
+      <span class="brand-pill">16:9 Studio</span>
+      <select id="planSelector">
+        @foreach ($products as $p)
+          <option value="{{ $p->id }}" {{ ($selectedProduct && $selectedProduct->id === $p->id) ? 'selected' : '' }}>
+            {{ $p->name }} {{ $p->vehicle ? '(' . $p->vehicle->name . ')' : '' }}
+          </option>
+        @endforeach
+      </select>
+      <button type="button" id="btnAddSlide" class="btn">+ Lâmina</button>
+      <button type="button" id="btnDupSlide" class="btn">Duplicar</button>
+      <button type="button" id="btnDelSlide" class="btn btn-danger">Excluir</button>
+    </div>
+    <div class="topbar-right">
+      <span id="statusMsg" style="font-size:12px;color:#94a3b8;"></span>
+      <button type="button" id="btnSavePlanStudio" class="btn btn-primary">Salvar Plano Pronto</button>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <aside class="sidebar-slides">
+      <div class="sidebar-header">Lâminas do Plano</div>
+      <div id="slidesList" style="display:flex;flex-direction:column;gap:10px;"></div>
+    </aside>
+
+    <main class="canvas-area">
+      <div class="pptist-toolbar" id="pptistToolbar">
+        <div class="pptist-group">
+          <button type="button" class="pptist-btn" id="tbUndo" title="Desfazer (Ctrl+Z)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+            <span>Desfazer</span>
+          </button>
+          <button type="button" class="pptist-btn" id="tbRedo" title="Refazer (Ctrl+Y)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+            <span>Refazer</span>
+          </button>
+        </div>
+
+        <div class="pptist-group">
+          <button type="button" class="pptist-btn" id="tbAddText" title="Inserir caixa de texto">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+            <span>Texto</span>
+          </button>
+          <div class="pptist-shape-wrap">
+            <button type="button" class="pptist-btn" id="tbShapeToggle" title="Inserir forma">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1"/><circle cx="17" cy="7" r="4"/><path d="m14 14 7 7"/><path d="M3 17h8"/></svg>
+              <span>Formas ▾</span>
+            </button>
+            <div class="pptist-shape-popover" id="shapePopover">
+              <div class="pptist-shape-title">Formas básicas</div>
+              <div class="pptist-shape-grid">
+                <button type="button" class="pptist-shape-item" data-shape="rect"><span>▭</span> Retângulo</button>
+                <button type="button" class="pptist-shape-item" data-shape="round"><span>▢</span> Arredondado</button>
+                <button type="button" class="pptist-shape-item" data-shape="circle"><span>◯</span> Círculo</button>
+                <button type="button" class="pptist-shape-item" data-shape="line"><span>─</span> Linha</button>
+              </div>
+            </div>
+          </div>
+          <div class="pptist-shape-wrap" id="tbTableWrap">
+            <button type="button" class="pptist-btn" id="tbTableToggle" title="Inserir tabela">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+              <span>Tabela ▾</span>
+            </button>
+            <div class="pptist-table-popover" id="tablePopover">
+              <div class="pptist-shape-title" id="tblPickerLabel">Inserir tabela (3 × 3)</div>
+              <div class="tbl-grid-picker" id="tblGridPicker"></div>
+            </div>
+          </div>
+          <button type="button" class="pptist-btn" id="tbAddImage" title="Inserir imagem">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            <span>Imagem</span>
+          </button>
+        </div>
+
+        <div class="pptist-group">
+          <button type="button" class="pptist-btn" data-talign="left" title="Alinhar texto à esquerda">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>
+          </button>
+          <button type="button" class="pptist-btn" data-talign="center" title="Centralizar texto">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+          </button>
+          <button type="button" class="pptist-btn" data-talign="right" title="Alinhar texto à direita">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <button type="button" class="pptist-btn" data-talign="justify" title="Justificar texto">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+        </div>
+
+
+        <div class="pptist-group">
+          <button type="button" class="pptist-btn" id="tbDuplicate" title="Duplicar (Ctrl+D)">Duplicar</button>
+          <button type="button" class="pptist-btn" id="tbLock" title="Bloquear / Desbloquear">Trava</button>
+        </div>
+
+        <div class="pptist-group">
+          <button type="button" class="pptist-btn" id="tbZoomOut" title="Diminuir zoom">−</button>
+          <span class="pptist-zoom-label" id="tbZoomLabel" title="Ajustar à tela">100%</span>
+          <button type="button" class="pptist-btn" id="tbZoomIn" title="Aumentar zoom">+</button>
+          <button type="button" class="pptist-btn" id="tbZoomFit" title="Ajustar à tela">Ajustar</button>
+        </div>
+      </div>
+      <div class="canvas-frame-wrap">
+        <canvas id="studioCanvas" width="1280" height="720"></canvas>
+      </div>
+      <div class="canvas-hint">Arraste · Botão direito para opções · Ctrl+C/V/D · Setas para ajuste fino · Arraste miniaturas à esquerda para reordenar</div>
+    </main>
+
+<aside class="inspector">
+      <div style="display:none;" aria-hidden="true">
+        <button type="button" id="btnAddText"></button>
+        <button type="button" id="btnAddRect"></button>
+        <input type="file" id="imgUploadInput" accept="image/*" />
+      </div>
+      <div class="insp-tabs" id="inspectorTabs">
+        <button type="button" class="insp-tab-btn active" data-itab="element" title="Propriedades do elemento">✦ Elemento</button>
+        <button type="button" class="insp-tab-btn" data-itab="design" title="Fundo e lâmina">◫ Fundo</button>
+        <button type="button" class="insp-tab-btn" data-itab="layers" title="Camadas da lâmina">☰ Camadas</button>
+      </div>
+
+      <div class="insp-pane active" id="pane-element">
+        <div class="panel-box" id="objPropsBox">
+          <div class="panel-title">Elemento</div>
+          <label class="field-label">
+            Texto
+            <textarea id="objTextInput" rows="2" placeholder="Conteúdo..."></textarea>
+          </label>
+          <div class="row-2">
+            <label class="field-label">
+              Fonte
+              <select id="objFontFamily">
+                <option value="Montserrat">Montserrat</option>
+                <option value="Roboto Condensed">Roboto Condensed</option>
+                <option value="Inter">Inter</option>
+                <option value="Arial">Arial</option>
+              </select>
+            </label>
+            <label class="field-label">
+              Tam.
+              <input type="number" id="objFontSize" min="10" max="140" value="32" />
+            </label>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Cor
+              <input type="color" id="objFillColor" value="#ffffff" />
+            </label>
+            <label class="field-label">
+              Alinhar
+              <select id="objTextAlign">
+                <option value="left">Esquerda</option>
+                <option value="center">Centro</option>
+                <option value="right">Direita</option>
+                <option value="justify">Justificado</option>
+              </select>
+            </label>
+          </div>
+          <div class="row-2">
+            <button type="button" class="btn-mini" id="btnToggleBold" title="Negrito (Ctrl+B)"><strong>B</strong></button>
+            <button type="button" class="btn-mini" id="btnToggleItalic" title="Itálico (Ctrl+I)"><em>I</em></button>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Letras
+              <input type="number" id="objCharSpacing" step="10" min="-200" max="800" value="0" />
+            </label>
+            <label class="field-label">
+              Linhas
+              <input type="number" id="objLineHeight" step="0.05" min="0.7" max="3" value="1.16" />
+            </label>
+          </div>
+          <div class="row-2" id="rectCornerRow" style="display:none;">
+            <label class="field-label">
+              Raio (px)
+              <input type="number" id="objCornerRadius" step="1" min="0" max="120" value="0" />
+            </label>
+            <button type="button" class="btn-mini" id="btnSquareCorners" title="Zerar raio dos cantos">0px</button>
+          </div>
+          <div class="icon-action-bar">
+            <button type="button" id="btnBringFront" class="icon-action-btn" title="Trazer para frente">↑ Frente</button>
+            <button type="button" id="btnSendBack" class="icon-action-btn" title="Enviar para trás">↓ Trás</button>
+            <button type="button" id="btnDelObj" class="icon-action-btn danger" title="Excluir elemento">✕</button>
+          </div>
+        </div>
+        <div class="panel-box" id="tablePropsBox" style="display:none;margin-top:8px;">
+          <div class="panel-title">Tabela</div>
+          <button type="button" class="btn btn-primary" id="btnOpenTableEditor" style="width:100%;margin-bottom:8px;">✎ Editar Células</button>
+          <div class="row-2" style="margin-bottom:6px;">
+            <button type="button" class="btn-mini" id="btnTblAddRow">+ Linha</button>
+            <button type="button" class="btn-mini" id="btnTblDelRow">− Linha</button>
+          </div>
+          <div class="row-2" style="margin-bottom:8px;">
+            <button type="button" class="btn-mini" id="btnTblAddCol">+ Coluna</button>
+            <button type="button" class="btn-mini" id="btnTblDelCol">− Coluna</button>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Cabeçalho
+              <input type="color" id="tblHeaderBg" value="#5b117a" />
+            </label>
+            <label class="field-label">
+              Txt Cabeç.
+              <input type="color" id="tblHeaderColor" value="#ffffff" />
+            </label>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Fundo
+              <input type="color" id="tblCellBg" value="#ffffff" />
+            </label>
+            <label class="field-label">
+              Zebra
+              <input type="color" id="tblZebraBg" value="#f3f4f6" />
+            </label>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Texto
+              <input type="color" id="tblTextColor" value="#1f2937" />
+            </label>
+            <label class="field-label">
+              Borda
+              <input type="color" id="tblBorderColor" value="#cbd5e1" />
+            </label>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Fonte
+              <select id="tblFontFamily">
+                <option value="Montserrat">Montserrat</option>
+                <option value="Roboto Condensed">Roboto Condensed</option>
+                <option value="Inter">Inter</option>
+                <option value="Arial">Arial</option>
+              </select>
+            </label>
+            <label class="field-label">
+              Tam.
+              <input type="number" id="tblFontSize" min="10" max="48" value="16" />
+            </label>
+          </div>
+          <div class="row-2">
+            <label class="field-label">
+              Alinhar
+              <select id="tblTextAlign">
+                <option value="left">Esquerda</option>
+                <option value="center">Centro</option>
+                <option value="right">Direita</option>
+              </select>
+            </label>
+            <label class="field-label" style="display:flex;align-items:center;gap:6px;margin-top:16px;cursor:pointer;">
+              <input type="checkbox" id="tblHasHeader" checked style="width:auto;" />
+              Cabeçalho
+            </label>
+          </div>
+          <div class="icon-action-bar">
+            <button type="button" id="btnTblBringFront" class="icon-action-btn" title="Trazer para frente">↑ Frente</button>
+            <button type="button" id="btnTblSendBack" class="icon-action-btn" title="Enviar para trás">↓ Trás</button>
+            <button type="button" id="btnTblDelObj" class="icon-action-btn danger" title="Excluir tabela">✕</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="insp-pane" id="pane-design">
+        <div class="panel-box">
+          <div class="panel-title">Lâmina &amp; Fundo</div>
+          <label class="field-label">
+            Título
+            <input type="text" id="slideTitleInput" />
+          </label>
+          <div class="row-2">
+            <label class="field-label">
+              Cor
+              <input type="color" id="slideBgColor" value="#1e1b4b" />
+            </label>
+            <label class="field-label">
+              Arte
+              <span class="file-pill">
+                + Arte
+                <input type="file" id="bgUploadInput" accept="image/*" />
+              </span>
+            </label>
+          </div>
+          <div class="swatch-row" id="bgSwatches">
+            <button type="button" class="swatch-dot" style="background:#1e1b4b;" data-bg="#1e1b4b" title="Roxo escuro"></button>
+            <button type="button" class="swatch-dot" style="background:#5b117a;" data-bg="#5b117a" title="Roxo emissora"></button>
+            <button type="button" class="swatch-dot" style="background:#ec1e79;" data-bg="#ec1e79" title="Magenta 104"></button>
+            <button type="button" class="swatch-dot" style="background:#0f172a;" data-bg="#0f172a" title="Grafite escuro"></button>
+            <button type="button" class="swatch-dot" style="background:#ffffff;" data-bg="#ffffff" title="Branco"></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="insp-pane" id="pane-layers">
+        <div class="panel-box" id="layersBox">
+          <div class="panel-title">Camadas</div>
+          <div class="layers-list" id="layersList"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="studio-ctx-menu" id="studioCtxMenu">
+    <button type="button" class="studio-ctx-item" data-ctx="copy"><span>Copiar</span><kbd>Ctrl+C</kbd></button>
+    <button type="button" class="studio-ctx-item" data-ctx="paste"><span>Colar</span><kbd>Ctrl+V</kbd></button>
+    <button type="button" class="studio-ctx-item" data-ctx="duplicate"><span>Duplicar</span><kbd>Ctrl+D</kbd></button>
+    <div class="studio-ctx-sep"></div>
+    <button type="button" class="studio-ctx-item" data-align="centerH"><span>Centrar na lâmina (H)</span><kbd></kbd></button>
+    <button type="button" class="studio-ctx-item" data-align="centerV"><span>Centrar na lâmina (V)</span><kbd></kbd></button>
+    <div class="studio-ctx-sep"></div>
+    <button type="button" class="studio-ctx-item" data-ctx="front"><span>Trazer para frente</span><kbd></kbd></button>
+    <button type="button" class="studio-ctx-item" data-ctx="back"><span>Enviar para trás</span><kbd></kbd></button>
+    <button type="button" class="studio-ctx-item" data-ctx="lock"><span id="ctxLockLabel">Bloquear</span><kbd></kbd></button>
+    <div class="studio-ctx-sep"></div>
+    <button type="button" class="studio-ctx-item danger" data-ctx="delete"><span>Excluir</span><kbd>Del</kbd></button>
+  </div>
+  <div class="tbl-modal-backdrop" id="tableEditorModal">
+    <div class="tbl-modal">
+      <div class="tbl-modal-head">
+        <span>Editar Conteúdo da Tabela</span>
+        <button type="button" class="pptist-btn" id="btnCloseTblModal">✕</button>
+      </div>
+      <div class="tbl-modal-body">
+        <table class="tbl-editor-table" id="tblEditorGrid"></table>
+      </div>
+      <div class="tbl-modal-foot">
+        <div class="tbl-btn-row">
+          <button type="button" class="btn" id="btnModalAddRow">+ Linha</button>
+          <button type="button" class="btn" id="btnModalDelRow">− Linha</button>
+          <button type="button" class="btn" id="btnModalAddCol">+ Coluna</button>
+          <button type="button" class="btn" id="btnModalDelCol">− Coluna</button>
+        </div>
+        <div class="tbl-btn-row">
+          <button type="button" class="btn" id="btnCancelTblModal">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="btnApplyTblModal">Aplicar na Tabela</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  @php
+    $studioConfig = [
+      'products' => $products->map(function ($p) {
+          return [
+              'id' => $p->id,
+              'name' => $p->name,
+              'ready_slides' => $p->ready_slides ?? [],
+          ];
+      })->values()->all(),
+      'initialId' => $selectedProduct ? $selectedProduct->id : null,
+      'uploadUrl' => route('portal.planning.api.upload_asset'),
+      'saveUrl' => route('portal.planning.api.studio.save'),
+    ];
+  @endphp
+  <script>
+    window.STUDIO_CONFIG = {!! json_encode($studioConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) !!};
+  </script>
+  <script src="{{ asset('js/plan-studio.js') }}?v={{ filemtime(public_path('js/plan-studio.js')) }}"></script>
+</body>
+</html>
