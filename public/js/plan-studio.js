@@ -369,6 +369,8 @@
                   : (o.fontSize || 28);
                 const normalizedText = String(o.text || '').replace(/(^|\n)(\s*)Ø(\s+)/g, '$1$2➢$3');
                 const tb = new fabric.Textbox(normalizedText, {
+                  originX: o.originX || 'left',
+                  originY: o.originY || 'top',
                   left: o.left ?? 80,
                   top: o.top ?? 80,
                   width: cleanW,
@@ -377,10 +379,15 @@
                   fontWeight: o.fontWeight || 'normal',
                   fontStyle: o.fontStyle || 'normal',
                   fill: o.fill || '#ffffff',
+                  backgroundColor: o.backgroundColor || '',
+                  textBackgroundColor: o.textBackgroundColor || '',
                   textAlign: o.textAlign || 'left',
                   charSpacing: o.charSpacing || 0,
                   lineHeight: o.lineHeight || 1.04,
                   angle: o.angle || 0,
+                  flipX: Boolean(o.flipX),
+                  flipY: Boolean(o.flipY),
+                  visible: o.visible !== false,
                   opacity: o.opacity ?? 1,
                   shadow: o.shadow ? new fabric.Shadow(o.shadow) : null,
                   styles: o.styles ? JSON.parse(JSON.stringify(o.styles)) : {},

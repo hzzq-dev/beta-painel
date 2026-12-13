@@ -1110,10 +1110,14 @@ class PlanPptxExporterService
             $resolved['top'] = $worldCy;
             $resolved['scaleX'] = abs((float) ($child['scaleX'] ?? 1.0)) * $gScaleX;
             $resolved['scaleY'] = abs((float) ($child['scaleY'] ?? 1.0)) * $gScaleY;
-            $resolved['angle'] = fmod(((float) ($child['angle'] ?? 0.0)) + $gAngle + 360.0, 360.0);
+            $cFlipX = ! empty($child['flipX']);
+            $cFlipY = ! empty($child['flipY']);
+            $cAngle = (float) ($child['angle'] ?? 0.0);
+            $childAngleSigned = ($gFlipX !== $gFlipY) ? -$cAngle : $cAngle;
+            $resolved['angle'] = fmod($childAngleSigned + $gAngle + 360.0, 360.0);
             $resolved['opacity'] = (isset($child['opacity']) ? (float) $child['opacity'] : 1.0) * $gOpacity;
-            $resolved['flipX'] = (bool) ($child['flipX'] ?? false) xor $gFlipX;
-            $resolved['flipY'] = (bool) ($child['flipY'] ?? false) xor $gFlipY;
+            $resolved['flipX'] = ($cFlipX !== $gFlipX);
+            $resolved['flipY'] = ($cFlipY !== $gFlipY);
             if (empty($resolved['studioLink']) && ! empty($group['studioLink'])) {
                 $resolved['studioLink'] = $group['studioLink'];
             }
@@ -1300,6 +1304,24 @@ class PlanPptxExporterService
         }
         if ($natH > 0.0) {
             $imgPatch['objHeight'] = $natH;
+        }
+        if (empty($imgPatch['srcRect']) && ($cropX > 0.0 || $cropY > 0.0 || ($natW > 0.0 && $natH > 0.0))) {
+            $imgInfo = @getimagesize($safe);
+            $imgW = is_array($imgInfo) && ! empty($imgInfo[0]) ? (float) $imgInfo[0] : 0.0;
+            $imgH = is_array($imgInfo) && ! empty($imgInfo[1]) ? (float) $imgInfo[1] : 0.0;
+            if ($imgW > 0.0 && $imgH > 0.0) {
+                $visW = $natW > 0.0 ? min($imgW - $cropX, $natW) : ($imgW - $cropX);
+                $visH = $natH > 0.0 ? min($imgH - $cropY, $natH) : ($imgH - $cropY);
+                $visW = max(1.0, $visW);
+                $visH = max(1.0, $visH);
+                $l = (int) round(max(0.0, min(99000.0, ($cropX / $imgW) * 100000.0)));
+                $t = (int) round(max(0.0, min(99000.0, ($cropY / $imgH) * 100000.0)));
+                $r = (int) round(max(0.0, min(99000.0, (($imgW - ($cropX + $visW)) / $imgW) * 100000.0)));
+                $b = (int) round(max(0.0, min(99000.0, (($imgH - ($cropY + $visH)) / $imgH) * 100000.0)));
+                if (($l + $t + $r + $b) > 0 && ($l + $r) < 99000 && ($t + $b) < 99000) {
+                    $imgPatch['srcRect'] = ['l' => $l, 't' => $t, 'r' => $r, 'b' => $b];
+                }
+            }
         }
 
         $shape = new DrawingFile();

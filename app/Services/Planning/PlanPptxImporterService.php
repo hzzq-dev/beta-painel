@@ -644,11 +644,11 @@ class PlanPptxImporterService
 
         $srcRect = $xpath->query('./p:blipFill/a:srcRect', $picEl)->item(0);
         if ($srcRect instanceof DOMElement) {
-            $cl = max(0.0, ((float) $srcRect->getAttribute('l')) / 100000.0);
-            $cr = max(0.0, ((float) $srcRect->getAttribute('r')) / 100000.0);
-            $ct = max(0.0, ((float) $srcRect->getAttribute('t')) / 100000.0);
-            $cb = max(0.0, ((float) $srcRect->getAttribute('b')) / 100000.0);
-            if (($cl + $cr) < 0.95 && ($ct + $cb) < 0.95) {
+            $cl = max(0.0, min(0.999, ((float) $srcRect->getAttribute('l')) / 100000.0));
+            $cr = max(0.0, min(0.999, ((float) $srcRect->getAttribute('r')) / 100000.0));
+            $ct = max(0.0, min(0.999, ((float) $srcRect->getAttribute('t')) / 100000.0));
+            $cb = max(0.0, min(0.999, ((float) $srcRect->getAttribute('b')) / 100000.0));
+            if (($cl + $cr) < 0.999 && ($ct + $cb) < 0.999) {
                 $cropX = round($natW * $cl, 2);
                 $cropY = round($natH * $ct, 2);
                 $effW = max(1.0, round($natW * (1.0 - $cl - $cr), 2));
@@ -658,16 +658,8 @@ class PlanPptxImporterService
 
         $rawSx = $box['width'] / max(1.0, $effW);
         $rawSy = $box['height'] / max(1.0, $effH);
-        $ratioDiff = max($rawSx, $rawSy) / max(0.0001, min($rawSx, $rawSy));
-        if ($ratioDiff <= 1.04) {
-            $scaleX = round($rawSx, 5);
-            $scaleY = round($rawSy, 5);
-        } else {
-            // Mantém proporção sem distorcer o objeto (ex.: carro da capa)
-            $fitScale = min($rawSx, $rawSy);
-            $scaleX = round($fitScale, 5);
-            $scaleY = round($fitScale, 5);
-        }
+        $scaleX = round($rawSx, 5);
+        $scaleY = round($rawSy, 5);
 
         $opacity = 1.0;
         $alphaEl = $xpath->query('./a:alphaModFix', $blip)->item(0);
@@ -694,13 +686,20 @@ class PlanPptxImporterService
         $shadow = $this->extractShadow($xpath, $xpath->query('./p:spPr/a:effectLst', $picEl)->item(0));
         $link = $this->extractHyperlink($xpath, $picEl, $rels);
 
+        $rotAngle = (float) ($box['angle'] ?? 0.0);
+        $useCenterOrigin = abs($rotAngle) > 0.05;
+        $boxW = $effW * abs($scaleX);
+        $boxH = $effH * abs($scaleY);
+        $objLeft = $useCenterOrigin ? round((float) $box['left'] + ($boxW / 2.0), 2) : $box['left'];
+        $objTop = $useCenterOrigin ? round((float) $box['top'] + ($boxH / 2.0), 2) : $box['top'];
+
         $obj = [
             'type' => 'image',
             'version' => '5.3.0',
-            'originX' => 'left',
-            'originY' => 'top',
-            'left' => $box['left'],
-            'top' => $box['top'],
+            'originX' => $useCenterOrigin ? 'center' : 'left',
+            'originY' => $useCenterOrigin ? 'center' : 'top',
+            'left' => $objLeft,
+            'top' => $objTop,
             'width' => $effW,
             'height' => $effH,
             'cropX' => $cropX,
