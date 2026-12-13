@@ -1285,6 +1285,22 @@ class PlanPptxExporterService
         if (! empty($obj['flipY'])) {
             $imgPatch['flipV'] = true;
         }
+        $cropX = isset($obj['cropX']) && is_numeric($obj['cropX']) ? (float) $obj['cropX'] : 0.0;
+        $cropY = isset($obj['cropY']) && is_numeric($obj['cropY']) ? (float) $obj['cropY'] : 0.0;
+        if ($cropX > 0.0) {
+            $imgPatch['cropX'] = $cropX;
+        }
+        if ($cropY > 0.0) {
+            $imgPatch['cropY'] = $cropY;
+        }
+        $natW = isset($obj['width']) && is_numeric($obj['width']) ? (float) $obj['width'] : 0.0;
+        $natH = isset($obj['height']) && is_numeric($obj['height']) ? (float) $obj['height'] : 0.0;
+        if ($natW > 0.0) {
+            $imgPatch['objWidth'] = $natW;
+        }
+        if ($natH > 0.0) {
+            $imgPatch['objHeight'] = $natH;
+        }
 
         $shape = new DrawingFile();
         $origShapeName = basename($safe);
