@@ -15,6 +15,7 @@ use PhpOffice\PhpPresentation\Style\Alignment;
 use PhpOffice\PhpPresentation\Style\Border;
 use PhpOffice\PhpPresentation\Style\Color;
 use PhpOffice\PhpPresentation\Style\Fill;
+use PhpOffice\PhpPresentation\Style\Shadow;
 
 class PlanPptxExporterService
 {
@@ -28,9 +29,20 @@ class PlanPptxExporterService
     /** @var array<string, array{origName: string, prst: string, adj?: int, srcRect?: array<string, int>}> */
     private array $pendingImageMasks = [];
 
+    /** @var array<string, array{origName: string, prst: string, adj?: int}> */
+    private array $pendingShapePatches = [];
+
+    private ?PlanProposal $activeProposal = null;
+    private bool $activeIncludePrices = true;
+    private ?Vehicle $activeSlideVehicle = null;
+
     public function exportBinary(PlanProposal $proposal, bool $includePrices = true): string
     {
         $this->pendingImageMasks = [];
+        $this->pendingShapePatches = [];
+        $this->activeProposal = $proposal;
+        $this->activeIncludePrices = $includePrices;
+        $this->activeSlideVehicle = null;
         $this->fontHeading = PlanFont::familyForRole('heading', 'Montserrat');
         $this->fontCondensed = PlanFont::familyForRole('condensed', 'Roboto Condensed');
         $this->fontBody = PlanFont::familyForRole('body', 'Avant Garde Md BT');
@@ -114,6 +126,8 @@ class PlanPptxExporterService
                 ? $vehiclesMap[(int) $cfg['vehicle_id']]
                 : $primaryVehicle;
 
+            $this->activeSlideVehicle = $v;
+
             match ($type) {
                 'cover' => $this->renderCoverSlide($slide, $proposal, $v, $cfg),
                 'briefing' => $this->renderTextCardSlide($slide, $v, $cfg),
@@ -125,14 +139,17 @@ class PlanPptxExporterService
                 'closing' => $this->renderClosingSlide($slide, $proposal, $v, $cfg),
                 default => $this->renderCustomSlide($slide, $v, $cfg),
             };
+
+            $this->applySlidePresenterNotes($slide, $cfg);
         }
 
         $tmpFile = tempnam(sys_get_temp_dir(), 'plan_pptx_');
         $writer = IOFactory::createWriter($ppt, 'PowerPoint2007');
         $writer->save($tmpFile);
-        if ($this->pendingImageMasks !== []) {
+        if ($this->pendingImageMasks !== [] || $this->pendingShapePatches !== []) {
             $this->applyPendingImageMasksToPptx($tmpFile);
             $this->pendingImageMasks = [];
+            $this->pendingShapePatches = [];
         }
         $binary = (string) file_get_contents($tmpFile);
         @unlink($tmpFile);
@@ -141,6 +158,8 @@ class PlanPptxExporterService
             @unlink($tf);
         }
         $this->tempFiles = [];
+        $this->activeProposal = null;
+        $this->activeSlideVehicle = null;
 
         return $binary;
     }
@@ -1009,23 +1028,98 @@ class PlanPptxExporterService
             if (! is_array($obj)) {
                 continue;
             }
-            if (! empty($obj['excludeFromExport']) || (array_key_exists('visible', $obj) && $obj['visible'] === false)) {
-                continue;
-            }
-
-            $type = strtolower((string) ($obj['type'] ?? ''));
-            if (! empty($obj['studioTable']) && is_array($obj['studioTable'])) {
-                $this->renderStudioTableObject($slide, $obj, $scale);
-            } elseif ($type === 'image') {
-                $this->renderStudioImageObject($slide, $obj, $scale);
-            } elseif ($type === 'rect') {
-                $this->renderStudioRectObject($slide, $obj, $scale);
-            } elseif (in_array($type, ['textbox', 'i-text', 'text'], true)) {
-                $this->renderStudioTextObject($slide, $obj, $scale);
-            }
+            $this->renderStudioObject($slide, $obj, $scale, 0);
         }
 
         return true;
+    }
+
+    private function renderStudioObject(Slide $slide, array $obj, float $scale, int $depth = 0): void
+    {
+        if (! empty($obj['excludeFromExport']) || (array_key_exists('visible', $obj) && $obj['visible'] === false)) {
+            return;
+        }
+
+        $type = strtolower((string) ($obj['type'] ?? ''));
+        if (! empty($obj['studioTable']) && is_array($obj['studioTable'])) {
+            $this->renderStudioTableObject($slide, $obj, $scale);
+        } elseif ($type === 'group' && $depth < 8) {
+            $this->renderStudioGroupObject($slide, $obj, $scale, $depth + 1);
+        } elseif ($type === 'image') {
+            $this->renderStudioImageObject($slide, $obj, $scale);
+        } elseif (in_array($type, ['rect', 'ellipse', 'circle', 'triangle', 'polygon'], true)) {
+            $this->renderStudioRectObject($slide, $obj, $scale);
+        } elseif (in_array($type, ['textbox', 'i-text', 'text'], true)) {
+            $this->renderStudioTextObject($slide, $obj, $scale);
+        }
+    }
+
+    private function renderStudioGroupObject(Slide $slide, array $group, float $scale, int $depth): void
+    {
+        $children = is_array($group['objects'] ?? null) ? $group['objects'] : [];
+        if ($children === []) {
+            return;
+        }
+
+        $gScaleX = abs((float) ($group['scaleX'] ?? 1.0));
+        $gScaleY = abs((float) ($group['scaleY'] ?? 1.0));
+        $gFlipX = ! empty($group['flipX']);
+        $gFlipY = ! empty($group['flipY']);
+        $gAngle = (float) ($group['angle'] ?? 0.0);
+        $gOpacity = isset($group['opacity']) ? max(0.0, min(1.0, (float) $group['opacity'])) : 1.0;
+
+        $gW = max(1.0, (float) ($group['width'] ?? 0) * $gScaleX);
+        $gH = max(1.0, (float) ($group['height'] ?? 0) * $gScaleY);
+        $gLeft = (float) ($group['left'] ?? 0);
+        $gTop = (float) ($group['top'] ?? 0);
+        $gOrigX = strtolower((string) ($group['originX'] ?? 'left'));
+        $gOrigY = strtolower((string) ($group['originY'] ?? 'top'));
+
+        $rad = deg2rad($gAngle);
+        $cos = cos($rad);
+        $sin = sin($rad);
+
+        // Deslocamento do ponto de origem do grupo até o centro do grupo no espaço local
+        $offX = $gOrigX === 'center' ? 0.0 : ($gOrigX === 'right' ? -$gW / 2.0 : $gW / 2.0);
+        $offY = $gOrigY === 'center' ? 0.0 : ($gOrigY === 'bottom' ? -$gH / 2.0 : $gH / 2.0);
+
+        $gCx = $gLeft + ($offX * $cos - $offY * $sin);
+        $gCy = $gTop + ($offX * $sin + $offY * $cos);
+
+        $sxSigned = $gFlipX ? -$gScaleX : $gScaleX;
+        $sySigned = $gFlipY ? -$gScaleY : $gScaleY;
+
+        foreach ($children as $child) {
+            if (! is_array($child)) {
+                continue;
+            }
+            [$cL, $cT, $cW, $cH] = $this->studioObjectBox($child);
+            $localCx = $cL + $cW / 2.0;
+            $localCy = $cT + $cH / 2.0;
+
+            $vx = $localCx * $sxSigned;
+            $vy = $localCy * $sySigned;
+
+            $worldCx = $gCx + ($vx * $cos - $vy * $sin);
+            $worldCy = $gCy + ($vx * $sin + $vy * $cos);
+
+            $resolved = $child;
+            $resolved['originX'] = 'center';
+            $resolved['originY'] = 'center';
+            $resolved['left'] = $worldCx;
+            $resolved['top'] = $worldCy;
+            $resolved['scaleX'] = abs((float) ($child['scaleX'] ?? 1.0)) * $gScaleX;
+            $resolved['scaleY'] = abs((float) ($child['scaleY'] ?? 1.0)) * $gScaleY;
+            $resolved['angle'] = fmod(((float) ($child['angle'] ?? 0.0)) + $gAngle + 360.0, 360.0);
+            $resolved['opacity'] = (isset($child['opacity']) ? (float) $child['opacity'] : 1.0) * $gOpacity;
+            $resolved['flipX'] = (bool) ($child['flipX'] ?? false) xor $gFlipX;
+            $resolved['flipY'] = (bool) ($child['flipY'] ?? false) xor $gFlipY;
+            if (empty($resolved['studioLink']) && ! empty($group['studioLink'])) {
+                $resolved['studioLink'] = $group['studioLink'];
+            }
+
+            $this->renderStudioObject($slide, $resolved, $scale, $depth);
+        }
     }
 
     private function renderStudioTableObject(Slide $slide, array $obj, float $scale): void
@@ -1114,7 +1208,7 @@ class PlanPptxExporterService
                     }
                 }
 
-                $rawCell = (string) ($data[$r][$c] ?? '');
+                $rawCell = $this->resolveStudioVariables((string) ($data[$r][$c] ?? ''));
                 $lines = preg_split("/\r\n|\r|\n/", $rawCell) ?: [''];
 
                 foreach ($lines as $li => $lineText) {
@@ -1177,16 +1271,28 @@ class PlanPptxExporterService
         $pw = max(4, (int) round($w * $scale));
         $ph = max(4, (int) round($h * $scale));
 
+        $opacity = isset($obj['opacity']) ? max(0.0, min(1.0, (float) $obj['opacity'])) : 1.0;
         $maskKey = strtolower(trim((string) ($obj['studioMask'] ?? 'none')));
         $maskSpec = $this->resolveStudioImageMaskSpec($maskKey, $pw, $ph, $px, $py);
 
+        $imgPatch = $maskSpec ?? [];
+        if ($opacity < 0.995) {
+            $imgPatch['opacity'] = $opacity;
+        }
+        if (! empty($obj['flipX'])) {
+            $imgPatch['flipH'] = true;
+        }
+        if (! empty($obj['flipY'])) {
+            $imgPatch['flipV'] = true;
+        }
+
         $shape = new DrawingFile();
         $origShapeName = basename($safe);
-        if ($maskSpec !== null) {
+        if ($imgPatch !== []) {
             $markerName = '__STUDIO_MASK_' . (count($this->pendingImageMasks) + 1) . '__';
             $shape->setName($markerName);
-            $maskSpec['origName'] = $origShapeName;
-            $this->pendingImageMasks[$markerName] = $maskSpec;
+            $imgPatch['origName'] = $origShapeName;
+            $this->pendingImageMasks[$markerName] = $imgPatch;
         } else {
             $shape->setName($origShapeName);
         }
@@ -1195,6 +1301,17 @@ class PlanPptxExporterService
             $shape->setResizeProportional(false);
         }
         $shape->setWidth($pw)->setHeight($ph)->setOffsetX($px)->setOffsetY($py);
+
+        $strokeW = (float) ($obj['strokeWidth'] ?? 0);
+        $strokeArgb = $this->cssColorToArgb(is_string($obj['stroke'] ?? null) ? $obj['stroke'] : null, $opacity);
+        if ($strokeW > 0 && $strokeArgb) {
+            $shape->getBorder()
+                ->setLineStyle(Border::LINE_SINGLE)
+                ->setLineWidth(max(1, (int) round($strokeW * $scale)))
+                ->setColor(new Color($strokeArgb));
+        }
+
+        $this->applyStudioShadow($shape, $obj, $scale, $opacity);
 
         $angle = (float) ($obj['angle'] ?? 0);
         if (abs($angle) > 0.1 && method_exists($shape, 'setRotation')) {
@@ -1281,7 +1398,7 @@ class PlanPptxExporterService
             }
 
             $xml = $zip->getFromIndex($i);
-            if (! is_string($xml) || strpos($xml, '__STUDIO_MASK_') === false) {
+            if (! is_string($xml) || (strpos($xml, '__STUDIO_MASK_') === false && strpos($xml, '__STUDIO_SHAPE_') === false)) {
                 continue;
             }
 
@@ -1315,8 +1432,8 @@ class PlanPptxExporterService
                     $meta = $this->pendingImageMasks[$marker];
                     $cNvPr->setAttribute('name', $meta['origName']);
 
-                    // 1. Trocar geometria <a:prstGeom prst="...">
-                    $prstGeom = $xpath->query('./p:spPr/a:prstGeom', $pic)?->item(0);
+                    // 1. Trocar geometria <a:prstGeom prst="..."> (quando houver máscara)
+                    $prstGeom = ! empty($meta['prst']) ? $xpath->query('./p:spPr/a:prstGeom', $pic)?->item(0) : null;
                     if ($prstGeom instanceof \DOMElement) {
                         $prstGeom->setAttribute('prst', $meta['prst']);
                         if (isset($meta['adj'])) {
@@ -1358,7 +1475,95 @@ class PlanPptxExporterService
                         }
                     }
 
-                    $changed = true;
+                                        // 3. Opacidade não-destrutiva na imagem (<a:alphaModFix amt="..."/>)
+                    if (isset($meta['opacity']) && (float) $meta['opacity'] < 0.995) {
+                        $blip = $xpath->query('./p:blipFill/a:blip', $pic)?->item(0);
+                        if ($blip instanceof \DOMElement) {
+                            $amt = (int) round(max(0.0, min(1.0, (float) $meta['opacity'])) * 100000);
+                            $alphaEl = $dom->createElementNS($nsA, 'a:alphaModFix');
+                            $alphaEl->setAttribute('amt', (string) $amt);
+                            $extLst = $xpath->query('./a:extLst', $blip)?->item(0);
+                            if ($extLst instanceof \DOMNode) {
+                                $blip->insertBefore($alphaEl, $extLst);
+                            } else {
+                                $blip->appendChild($alphaEl);
+                            }
+                        }
+                    }
+
+                    // 4. Espelhamento horizontal/vertical (<a:xfrm flipH="1" flipV="1">)
+                    if (! empty($meta['flipH']) || ! empty($meta['flipV'])) {
+                        $xfrm = $xpath->query('./p:spPr/a:xfrm', $pic)?->item(0);
+                        if ($xfrm instanceof \DOMElement) {
+                            if (! empty($meta['flipH'])) {
+                                $xfrm->setAttribute('flipH', '1');
+                            }
+                            if (! empty($meta['flipV'])) {
+                                $xfrm->setAttribute('flipV', '1');
+                            }
+                        }
+                    }
+
+$changed = true;
+                }
+            }
+
+            if ($this->pendingShapePatches !== []) {
+                $sps = $xpath->query('//p:sp');
+                if ($sps instanceof \DOMNodeList) {
+                    foreach ($sps as $sp) {
+                        if (! $sp instanceof \DOMElement) {
+                            continue;
+                        }
+                        $cNvPr = $xpath->query('./p:nvSpPr/p:cNvPr', $sp)?->item(0);
+                        if (! $cNvPr instanceof \DOMElement) {
+                            continue;
+                        }
+                        $marker = $cNvPr->getAttribute('name');
+                        if (! isset($this->pendingShapePatches[$marker])) {
+                            continue;
+                        }
+
+                        $meta = $this->pendingShapePatches[$marker];
+                        $cNvPr->setAttribute('name', $meta['origName']);
+
+                        $cNvSpPr = $xpath->query('./p:nvSpPr/p:cNvSpPr', $sp)?->item(0);
+                        if ($cNvSpPr instanceof \DOMElement && $cNvSpPr->hasAttribute('txBox')) {
+                            $cNvSpPr->removeAttribute('txBox');
+                        }
+
+                        if (! empty($meta['flipH']) || ! empty($meta['flipV'])) {
+                            $xfrm = $xpath->query('./p:spPr/a:xfrm', $sp)?->item(0);
+                            if ($xfrm instanceof \DOMElement) {
+                                if (! empty($meta['flipH'])) {
+                                    $xfrm->setAttribute('flipH', '1');
+                                }
+                                if (! empty($meta['flipV'])) {
+                                    $xfrm->setAttribute('flipV', '1');
+                                }
+                            }
+                        }
+
+                        $prstGeom = ! empty($meta['prst']) ? $xpath->query('./p:spPr/a:prstGeom', $sp)?->item(0) : null;
+                        if ($prstGeom instanceof \DOMElement) {
+                            $prstGeom->setAttribute('prst', $meta['prst']);
+                            if (isset($meta['adj'])) {
+                                $avLst = $xpath->query('./a:avLst', $prstGeom)?->item(0);
+                                if (! $avLst instanceof \DOMElement) {
+                                    $avLst = $dom->createElementNS($nsA, 'a:avLst');
+                                    $prstGeom->appendChild($avLst);
+                                }
+                                while ($avLst->firstChild) {
+                                    $avLst->removeChild($avLst->firstChild);
+                                }
+                                $gd = $dom->createElementNS($nsA, 'a:gd');
+                                $gd->setAttribute('name', 'adj');
+                                $gd->setAttribute('fmla', 'val ' . (int) $meta['adj']);
+                                $avLst->appendChild($gd);
+                            }
+                        }
+                        $changed = true;
+                    }
                 }
             }
 
@@ -1373,16 +1578,111 @@ class PlanPptxExporterService
         $zip->close();
     }
 
+    private function resolveStudioShapeGeom(array $obj, float $w, float $h): ?array
+    {
+        $type = strtolower((string) ($obj['type'] ?? 'rect'));
+        $kind = strtolower(trim((string) ($obj['studioShape'] ?? '')));
+
+        if ($type === 'ellipse' || $type === 'circle' || $kind === 'circle') {
+            return ['prst' => 'ellipse', 'origName' => 'Círculo'];
+        }
+        if ($type === 'triangle' || $kind === 'triangle') {
+            return ['prst' => 'triangle', 'origName' => 'Triângulo'];
+        }
+        if ($kind === 'diamond') {
+            return ['prst' => 'diamond', 'origName' => 'Losango'];
+        }
+        if ($kind === 'hexagon') {
+            return ['prst' => 'hexagon', 'origName' => 'Hexágono'];
+        }
+        if ($kind === 'star') {
+            return ['prst' => 'star5', 'origName' => 'Estrela'];
+        }
+        if ($kind === 'arrowright') {
+            return ['prst' => 'rightArrow', 'origName' => 'Seta Direita'];
+        }
+        if ($kind === 'arrowleft') {
+            return ['prst' => 'leftArrow', 'origName' => 'Seta Esquerda'];
+        }
+        if ($kind === 'parallelogram') {
+            return ['prst' => 'parallelogram', 'origName' => 'Paralelogramo'];
+        }
+        if ($kind === 'pill') {
+            return ['prst' => 'roundRect', 'adj' => 50000, 'origName' => 'Pílula'];
+        }
+
+        $rx = (float) ($obj['rx'] ?? 0);
+        if ($rx > 0.5) {
+            $sx = abs((float) ($obj['scaleX'] ?? 1));
+            $sy = abs((float) ($obj['scaleY'] ?? 1));
+            $effR = $rx * min($sx > 0 ? $sx : 1.0, $sy > 0 ? $sy : 1.0);
+            $minSide = max(1.0, min($w, $h));
+            $adj = min(50000, max(1000, (int) round(($effR / $minSide) * 100000)));
+            return ['prst' => 'roundRect', 'adj' => $adj, 'origName' => 'Retângulo Arredondado'];
+        }
+
+        return null;
+    }
+
+    private function applyStudioShadow(object $shape, array $obj, float $scale, float $objOpacity = 1.0): void
+    {
+        $sh = $obj['shadow'] ?? null;
+        if (! is_array($sh) || ! method_exists($shape, 'getShadow')) {
+            return;
+        }
+
+        $colorRaw = is_string($sh['color'] ?? null) ? $sh['color'] : 'rgba(0,0,0,0.45)';
+        $argb = $this->cssColorToArgb($colorRaw, $objOpacity);
+        if (! $argb) {
+            return;
+        }
+
+        $alphaByte = hexdec(substr($argb, 0, 2));
+        $alphaPct = max(1, min(100, (int) round(($alphaByte / 255) * 100)));
+        $rgbHex = substr($argb, 2, 6);
+
+        $blur = max(0, (int) round(((float) ($sh['blur'] ?? 8)) * $scale));
+        $ox = ((float) ($sh['offsetX'] ?? 0)) * $scale;
+        $oy = ((float) ($sh['offsetY'] ?? 0)) * $scale;
+        $dist = (int) round(hypot($ox, $oy));
+        $dir = (int) round(fmod(rad2deg(atan2($oy, $ox)) + 360.0, 360.0));
+
+        $shadow = $shape->getShadow();
+        $shadow->setVisible(true)
+            ->setType(Shadow::TYPE_SHADOW_OUTER)
+            ->setBlurRadius($blur)
+            ->setDistance($dist)
+            ->setDirection($dir)
+            ->setAlignment(Shadow::SHADOW_CENTER)
+            ->setColor(new Color('FF' . $rgbHex))
+            ->setAlpha($alphaPct);
+    }
+
     private function renderStudioRectObject(Slide $slide, array $obj, float $scale): void
     {
         [$left, $top, $w, $h] = $this->studioObjectBox($obj);
-        $opacity = isset($obj['opacity']) ? (float) $obj['opacity'] : 1.0;
+        $opacity = isset($obj['opacity']) ? max(0.0, min(1.0, (float) $obj['opacity'])) : 1.0;
 
         $shape = $slide->createRichTextShape();
         $shape->setOffsetX((int) round($left * $scale))
             ->setOffsetY((int) round($top * $scale))
             ->setWidth(max(2, (int) round($w * $scale)))
             ->setHeight(max(2, (int) round($h * $scale)));
+
+        $geom = $this->resolveStudioShapeGeom($obj, $w, $h);
+        $hasFlip = ! empty($obj['flipX']) || ! empty($obj['flipY']);
+        if ($geom !== null || $hasFlip) {
+            $patch = $geom ?? ['origName' => 'Forma'];
+            if (! empty($obj['flipX'])) {
+                $patch['flipH'] = true;
+            }
+            if (! empty($obj['flipY'])) {
+                $patch['flipV'] = true;
+            }
+            $marker = '__STUDIO_SHAPE_' . (count($this->pendingShapePatches) + 1) . '__';
+            $shape->setName($marker);
+            $this->pendingShapePatches[$marker] = $patch;
+        }
 
         $fillArgb = $this->cssColorToArgb(is_string($obj['fill'] ?? null) ? $obj['fill'] : null, $opacity);
         if ($fillArgb) {
@@ -1399,6 +1699,8 @@ class PlanPptxExporterService
                 ->setLineWidth(max(1, (int) round($strokeW * $scale)))
                 ->setColor(new Color($strokeArgb));
         }
+
+        $this->applyStudioShadow($shape, $obj, $scale, $opacity);
 
         $angle = (float) ($obj['angle'] ?? 0);
         if (abs($angle) > 0.1 && method_exists($shape, 'setRotation')) {
@@ -1470,6 +1772,7 @@ class PlanPptxExporterService
         $hAlign = $alignMap[strtolower((string) ($obj['textAlign'] ?? 'left'))] ?? Alignment::HORIZONTAL_LEFT;
         $lineHeight = (float) ($obj['lineHeight'] ?? 1.16);
         $styles = (isset($obj['styles']) && is_array($obj['styles'])) ? $obj['styles'] : [];
+        [$text, $styles] = $this->interpolateStudioTextWithStyles($text, $styles);
 
         $lines = preg_split("/\r\n|\r|\n/", $text) ?: [''];
         foreach ($lines as $lineIdx => $line) {
@@ -1555,9 +1858,186 @@ class PlanPptxExporterService
             }
         }
 
+        $this->applyStudioShadow($shape, $obj, $scale, $opacity);
+
         $angle = (float) ($obj['angle'] ?? 0);
         if (abs($angle) > 0.1 && method_exists($shape, 'setRotation')) {
             $shape->setRotation((int) round($angle));
+        }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function studioVariableMap(): array
+    {
+        $p = $this->activeProposal;
+        if (! $p) {
+            return [];
+        }
+
+        $client = trim((string) ($p->client_name ?: ($p->client?->name ?? '')));
+        $agency = trim((string) ($p->agency_name ?: ($p->agency?->name ?? '')));
+        $executive = trim((string) ($p->executive?->name ?? ''));
+        $campaign = trim((string) ($p->campaign_name ?: ($p->cover_title ?: ($p->title ?? ''))));
+        $period = trim((string) ($p->period_label ?? ''));
+        if ($period === '' && ($p->start_date || $p->end_date)) {
+            $s = $p->start_date ? \Carbon\Carbon::parse($p->start_date)->format('d/m/Y') : '';
+            $e = $p->end_date ? \Carbon\Carbon::parse($p->end_date)->format('d/m/Y') : '';
+            $period = trim($s . ($s && $e ? ' a ' : '') . $e);
+        }
+        $validUntil = $p->valid_until ? \Carbon\Carbon::parse($p->valid_until)->format('d/m/Y') : '';
+        $proposalNum = trim((string) ($p->proposal_number ?? ''));
+        $vehicle = trim((string) ($this->activeSlideVehicle?->name ?? ''));
+        $netVal = (float) ($p->net_total ?? 0);
+        $totalFormatted = $this->activeIncludePrices
+            ? ('R$ ' . number_format($netVal, 2, ',', '.'))
+            : 'Sob consulta';
+
+        return [
+            'cliente' => $client,
+            'anunciante' => $client,
+            'agencia' => $agency,
+            'executivo' => $executive,
+            'campanha' => $campaign,
+            'periodo' => $period,
+            'validade' => $validUntil,
+            'proposta' => $proposalNum,
+            'veiculo' => $vehicle,
+            'valor_total' => $totalFormatted,
+        ];
+    }
+
+    private function resolveStudioVariables(string $text): string
+    {
+        if (strpos($text, '{{') === false) {
+            return $text;
+        }
+        $map = $this->studioVariableMap();
+        if ($map === []) {
+            return $text;
+        }
+        return (string) preg_replace_callback('/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/u', static function (array $m) use ($map): string {
+            $key = strtolower($m[1]);
+            return array_key_exists($key, $map) ? $map[$key] : $m[0];
+        }, $text);
+    }
+
+    /**
+     * Substitui {{variaveis}} mantendo a formatação caractere-a-caractere de Fabric.js (obj.styles).
+     *
+     * @param  array<int|string, mixed>  $styles
+     * @return array{0: string, 1: array<int, array<int, array<string, mixed>>>}
+     */
+    private function interpolateStudioTextWithStyles(string $text, array $styles): array
+    {
+        if (strpos($text, '{{') === false) {
+            return [$text, $styles];
+        }
+        $map = $this->studioVariableMap();
+        if ($map === []) {
+            return [$text, $styles];
+        }
+
+        $lines = preg_split("/\r\n|\r|\n/", $text) ?: [''];
+        $outLines = [];
+        $outStyles = [];
+
+        foreach ($lines as $li => $line) {
+            $lineStyles = $styles[$li] ?? ($styles[(string) $li] ?? null);
+            $hasStyles = is_array($lineStyles) && $lineStyles !== [];
+
+            if (strpos($line, '{{') === false) {
+                $outLines[] = $line;
+                if ($hasStyles) {
+                    $outStyles[$li] = $lineStyles;
+                }
+                continue;
+            }
+
+            if (! $hasStyles) {
+                $outLines[] = $this->resolveStudioVariables($line);
+                continue;
+            }
+
+            $chars = preg_split('//u', $line, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $newLine = '';
+            $newLineStyles = [];
+            $outCharIdx = 0;
+
+            preg_match_all('/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/u', $line, $matches, PREG_OFFSET_CAPTURE);
+            $cursorChar = 0;
+
+            foreach ($matches[0] as $mIdx => $fullMatch) {
+                $tokenStr = $fullMatch[0];
+                $byteOff = $fullMatch[1];
+                $startChar = mb_strlen(substr($line, 0, $byteOff), 'UTF-8');
+                $tokenLen = mb_strlen($tokenStr, 'UTF-8');
+                $key = strtolower($matches[1][$mIdx][0]);
+
+                // Copia caracteres anteriores preservando seus estilos
+                for ($c = $cursorChar; $c < $startChar; $c++) {
+                    $newLine .= $chars[$c] ?? '';
+                    $cs = $lineStyles[$c] ?? ($lineStyles[(string) $c] ?? null);
+                    if (is_array($cs) && $cs !== []) {
+                        $newLineStyles[$outCharIdx] = $cs;
+                    }
+                    $outCharIdx++;
+                }
+
+                // Substitui tag herdando o estilo do primeiro caractere da tag
+                $replacement = array_key_exists($key, $map) ? $map[$key] : $tokenStr;
+                $tokenStyle = $lineStyles[$startChar] ?? ($lineStyles[(string) $startChar] ?? null);
+                $repChars = preg_split('//u', $replacement, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+                foreach ($repChars as $rc) {
+                    $newLine .= $rc;
+                    if (is_array($tokenStyle) && $tokenStyle !== []) {
+                        $newLineStyles[$outCharIdx] = $tokenStyle;
+                    }
+                    $outCharIdx++;
+                }
+
+                $cursorChar = $startChar + $tokenLen;
+            }
+
+            // Copia restante da linha
+            $totalChars = count($chars);
+            for ($c = $cursorChar; $c < $totalChars; $c++) {
+                $newLine .= $chars[$c] ?? '';
+                $cs = $lineStyles[$c] ?? ($lineStyles[(string) $c] ?? null);
+                if (is_array($cs) && $cs !== []) {
+                    $newLineStyles[$outCharIdx] = $cs;
+                }
+                $outCharIdx++;
+            }
+
+            $outLines[] = $newLine;
+            if ($newLineStyles !== []) {
+                $outStyles[$li] = $newLineStyles;
+            }
+        }
+
+        return [implode("\n", $outLines), $outStyles];
+    }
+
+    private function applySlidePresenterNotes(Slide $slide, array $cfg): void
+    {
+        $rawNotes = is_string($cfg['notes'] ?? null) ? trim($cfg['notes']) : '';
+        if ($rawNotes === '' || ! method_exists($slide, 'getNote')) {
+            return;
+        }
+        $resolved = trim($this->resolveStudioVariables($rawNotes));
+        if ($resolved === '') {
+            return;
+        }
+        $note = $slide->getNote();
+        if (method_exists($note, 'createRichTextShape')) {
+            $shape = $note->createRichTextShape();
+            $lines = preg_split("/\r\n|\r|\n/", $resolved) ?: [$resolved];
+            foreach ($lines as $i => $line) {
+                $p = $i === 0 ? $shape->getActiveParagraph() : $shape->createParagraph();
+                $p->createTextRun($line === '' ? ' ' : $line);
+            }
         }
     }
 

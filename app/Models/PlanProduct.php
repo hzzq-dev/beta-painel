@@ -114,18 +114,27 @@ class PlanProduct extends Model
 
     public function duplicateWithRelations(): self
     {
-        $copy = $this->replicate(['slug']);
-        $copy->name = $this->name . ' (Cópia)';
+        $source = static::query()->find($this->getKey()) ?? $this;
+
+        $except = ['slug', 'deleted_at'];
+        foreach (array_keys($source->getAttributes()) as $attr) {
+            if (str_ends_with($attr, '_count') || str_ends_with($attr, '_exists')) {
+                $except[] = $attr;
+            }
+        }
+
+        $copy = $source->replicate(array_values(array_unique($except)));
+        $copy->name = $source->name . ' (Cópia)';
         $copy->slug = null;
         $copy->save();
 
-        foreach ($this->items as $item) {
+        foreach ($source->items as $item) {
             $itemCopy = $item->replicate();
             $itemCopy->plan_product_id = $copy->id;
             $itemCopy->save();
         }
 
-        foreach ($this->modifiers as $mod) {
+        foreach ($source->modifiers as $mod) {
             $modCopy = $mod->replicate();
             $modCopy->plan_product_id = $copy->id;
             $modCopy->save();

@@ -65,15 +65,59 @@
     loadSlideIntoCanvas(0);
   }
 
+  // === Guard: evita falha em stylesToArray ao serializar textbox/i-text/text no Fabric ===
+  (function __studioSafeTextToObjectPatch() {
+    if (typeof fabric === 'undefined') return;
+    [fabric.Textbox, fabric.IText, fabric.Text].forEach((Cls) => {
+      if (!Cls || !Cls.prototype || typeof Cls.prototype.toObject !== 'function') return;
+      if (Cls.prototype.__studioSafeToObj) return;
+      const origToObject = Cls.prototype.toObject;
+      Cls.prototype.toObject = function (propertiesToInclude) {
+        try {
+          prepareTextObjectForFabricSafe(this);
+          return origToObject.call(this, propertiesToInclude);
+        } catch (_) {
+          const prevStyles = this.styles;
+          try {
+            this.styles = {};
+            if (typeof this.initDimensions === 'function') this.initDimensions();
+            return origToObject.call(this, propertiesToInclude);
+          } catch (__) {
+            this.styles = prevStyles || {};
+            return {
+              type: this.type || 'textbox',
+              version: '5.3.0',
+              left: Number(this.left) || 0,
+              top: Number(this.top) || 0,
+              width: Number(this.width) || 300,
+              height: Number(this.height) || 60,
+              scaleX: Number(this.scaleX) || 1,
+              scaleY: Number(this.scaleY) || 1,
+              angle: Number(this.angle) || 0,
+              text: String(this.text ?? ''),
+              fontFamily: this.fontFamily || 'Montserrat',
+              fontSize: Number(this.fontSize) || 24,
+              fill: this.fill || '#111827',
+              styles: {},
+            };
+          }
+        }
+      };
+      Cls.prototype.__studioSafeToObj = true;
+    });
+  })();
   function snapshotCurrentSlide() {
+    try {
+
     const s = slides[activeIdx];
     if (!s) return;
     const prevZoom = canvas.getZoom();
     canvas.setZoom(1);
     canvas.setDimensions({ width: W, height: H });
-    s.canvas_json = canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'studioLink', 'studioMask', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']);
+    s.canvas_json = canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'studioLink', 'studioMask', 'studioShape', 'studioGroup', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']);
     canvas.setZoom(prevZoom);
     canvas.setDimensions({ width: Math.round(W * prevZoom), height: Math.round(H * prevZoom) });
+    } catch (_) {}
   }
 
   let studioFontsPromise = null;
@@ -110,18 +154,89 @@
     return studioFontsPromise;
   }
 
-  function reflowAllTextObjects() {
-    if (fabric.util && typeof fabric.util.clearFabricFontCache === 'function') {
-      fabric.util.clearFabricFontCache();
+  function sanitizeFabricTextStyles(textObj) {
+    if (!textObj || typeof textObj !== 'object') return;
+    const rawText = String(textObj.text ?? '');
+    const lines = rawText.split(/\r?\n/);
+    if (!textObj.styles || typeof textObj.styles !== 'object' || Array.isArray(textObj.styles)) {
+      textObj.styles = {};
+      return;
     }
-    canvas.getObjects().forEach((o) => {
-      if (o.type === 'textbox' || o.type === 'i-text' || o.type === 'text') {
-        o.set({ objectCaching: false, dirty: true });
+    const cleanStyles = {};
+    for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+      const lineStr = lines[lineIdx] || '';
+      const maxChars = Array.from(lineStr).length;
+      const row = textObj.styles[lineIdx];
+      if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+      const cleanRow = {};
+      Object.keys(row).forEach((chKey) => {
+        const idx = Number(chKey);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= maxChars) return;
+        const st = row[chKey];
+        if (st && typeof st === 'object' && !Array.isArray(st)) {
+          cleanRow[idx] = Object.assign({}, st);
+        }
+      });
+      if (Object.keys(cleanRow).length > 0) {
+        cleanStyles[lineIdx] = cleanRow;
+      }
+    }
+    textObj.styles = cleanStyles;
+  }
+
+  function prepareTextObjectForFabricSafe(o) {
+    if (!o || (o.type !== 'textbox' && o.type !== 'i-text' && o.type !== 'text')) return;
+    if (typeof sanitizeFabricTextStyles === 'function') {
+      sanitizeFabricTextStyles(o);
+    }
+    if (!o.styles || typeof o.styles !== 'object' || Array.isArray(o.styles)) {
+      o.styles = {};
+    }
+    o.set({ objectCaching: false, dirty: true });
+    if (typeof o.initDimensions === 'function') {
+      try { o.initDimensions(); } catch (_) { o.styles = {}; }
+    }
+    if (typeof o.setCoords === 'function') {
+      try { o.setCoords(); } catch (_) {}
+    }
+  }
+  // === Corrige 'alphabetical' -> 'alphabetic' para evitar dezenas de milhares de warnings no Fabric ===
+  (function __studioFixCanvasTextBaseline() {
+    try {
+      if (typeof CanvasRenderingContext2D === 'undefined') return;
+      const desc = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'textBaseline');
+      if (!desc || typeof desc.set !== 'function' || desc.set.__studioPatched) return;
+      const origSet = desc.set;
+      const patchedSet = function (val) {
+        const nextVal = (val === 'alphabetical') ? 'alphabetic' : val;
+        return origSet.call(this, nextVal);
+      };
+      patchedSet.__studioPatched = true;
+      Object.defineProperty(CanvasRenderingContext2D.prototype, 'textBaseline', Object.assign({}, desc, {
+        set: patchedSet,
+      }));
+    } catch (_) {}
+  })();
+  function reflowAllTextObjects() {
+    const objs = (typeof canvas !== 'undefined' && canvas && typeof canvas.getObjects === 'function')
+      ? canvas.getObjects()
+      : [];
+
+    objs.forEach((o) => {
+      if (!o || (o.type !== 'textbox' && o.type !== 'i-text' && o.type !== 'text')) return;
+      try {
+        if (typeof sanitizeFabricTextStyles === 'function') sanitizeFabricTextStyles(o);
+        if (!o.styles || typeof o.styles !== 'object' || Array.isArray(o.styles)) o.styles = {};
         if (typeof o.initDimensions === 'function') o.initDimensions();
         if (typeof o.setCoords === 'function') o.setCoords();
+      } catch (_) {
+        try {
+          o.styles = {};
+          if (typeof o.initDimensions === 'function') o.initDimensions();
+          if (typeof o.setCoords === 'function') o.setCoords();
+        } catch (__) {}
       }
     });
-    canvas.renderAll();
   }
 
   function applyBackgroundImageToCanvas(imgPath) {
@@ -149,12 +264,15 @@
         }
         const imgW = img.width || W;
         const imgH = img.height || H;
-        const scale = Math.max(W / imgW, H / imgH);
-        const scaledW = imgW * scale;
-        const scaledH = imgH * scale;
+        const aspect = imgW / Math.max(1, imgH);
+        const uniformScale = Math.max(W / imgW, H / imgH);
+        const scaleX = uniformScale;
+        const scaleY = uniformScale;
+        const scaledW = imgW * scaleX;
+        const scaledH = imgH * scaleY;
         img.set({
-          scaleX: scale,
-          scaleY: scale,
+          scaleX: scaleX,
+          scaleY: scaleY,
           originX: 'left',
           originY: 'top',
           left: Math.round((W - scaledW) / 2),
@@ -179,6 +297,8 @@
 
     const mySeq = ++canvasLoadSeq;
     document.getElementById('slideTitleInput').value = s.title || '';
+    const notesElLoad = document.getElementById('slideNotesInput');
+    if (notesElLoad) notesElLoad.value = s.notes || '';
     const prevZoom = canvas.getZoom();
 
     isLoadingSlideCanvas = true;
@@ -194,16 +314,32 @@
 
       const finishBg = async () => {
         if (mySeq !== canvasLoadSeq) return;
-        if (s.background_image) {
-          await applyBackgroundImageToCanvas(s.background_image);
-        }
+        try {
+          if (s.background_image) {
+            await applyBackgroundImageToCanvas(s.background_image);
+          }
+        } catch (_) {}
         if (mySeq !== canvasLoadSeq) return;
-        reflowAllTextObjects();
-        canvas.setZoom(prevZoom);
-        canvas.setDimensions({ width: Math.round(W * prevZoom), height: Math.round(H * prevZoom) });
-        canvas.renderAll();
-        syncInspectorFromActive();
-        renderThumbnails();
+        try {
+          if (typeof window.__studioRebuildImportedTables === 'function') window.__studioRebuildImportedTables();
+        } catch (_) {}
+        try {
+          if (document.fonts && document.fonts.ready) {
+            await document.fonts.ready;
+          }
+          reflowAllTextObjects();
+        } catch (_) {}
+        try {
+          canvas.setZoom(prevZoom);
+          canvas.setDimensions({ width: Math.round(W * prevZoom), height: Math.round(H * prevZoom) });
+          canvas.renderAll();
+        } catch (_) {}
+        try {
+          syncInspectorFromActive();
+        } catch (_) {}
+        try {
+          renderThumbnails();
+        } catch (_) {}
       };
 
       if (s.canvas_json && typeof s.canvas_json === 'object' && Array.isArray(s.canvas_json.objects)) {
@@ -227,11 +363,12 @@
                 const sx = o.scaleX || 1;
                 const sy = o.scaleY || 1;
                 const rawW = (o.width || 420) * sx;
-                const cleanW = Math.max(140, Math.min(W - 80, Math.round(rawW)));
+                const cleanW = Math.max(40, Math.min(W - 24, Math.round(rawW)));
                 const cleanFontSize = (o.type === 'i-text' && Math.abs(sy - 1) > 0.08)
                   ? Math.max(12, Math.min(120, Math.round((o.fontSize || 28) * sy)))
                   : (o.fontSize || 28);
-                const tb = new fabric.Textbox(o.text || '', {
+                const normalizedText = String(o.text || '').replace(/(^|\n)(\s*)Ø(\s+)/g, '$1$2➢$3');
+                const tb = new fabric.Textbox(normalizedText, {
                   left: o.left ?? 80,
                   top: o.top ?? 80,
                   width: cleanW,
@@ -242,9 +379,10 @@
                   fill: o.fill || '#ffffff',
                   textAlign: o.textAlign || 'left',
                   charSpacing: o.charSpacing || 0,
-                  lineHeight: o.lineHeight || 1.16,
+                  lineHeight: o.lineHeight || 1.04,
                   angle: o.angle || 0,
                   opacity: o.opacity ?? 1,
+                  shadow: o.shadow ? new fabric.Shadow(o.shadow) : null,
                   styles: o.styles ? JSON.parse(JSON.stringify(o.styles)) : {},
                   underline: Boolean(o.underline),
                   linethrough: Boolean(o.linethrough),
@@ -265,9 +403,27 @@
                 canvas.remove(o);
                 canvas.insertAt(tb, objIndex >= 0 ? objIndex : canvas.getObjects().length, false);
               } else {
-                o.set({ selectable: true, evented: true });
+                o.set({
+  selectable: true,
+  evented: true,
+  scaleX: typeof o.scaleX === 'number' ? o.scaleX : 1,
+  scaleY: typeof o.scaleY === 'number' ? o.scaleY : 1,
+  cropX: typeof o.cropX === 'number' ? o.cropX : 0,
+  cropY: typeof o.cropY === 'number' ? o.cropY : 0,
+});
                 if (o.type === 'image' && o.studioMask && o.studioMask !== 'none' && typeof applyImageMask === 'function') {
                   applyImageMask(o, o.studioMask, true);
+                } else if (o.type === 'group' && !o.studioTable && typeof o.getObjects === 'function') {
+                  const rehydrateGroupMasks = (grp) => {
+                    grp.getObjects().forEach((ch) => {
+                      if (ch.type === 'image' && ch.studioMask && ch.studioMask !== 'none' && typeof applyImageMask === 'function') {
+                        applyImageMask(ch, ch.studioMask, true);
+                      } else if (ch.type === 'group' && !ch.studioTable && typeof ch.getObjects === 'function') {
+                        rehydrateGroupMasks(ch);
+                      }
+                    });
+                  };
+                  rehydrateGroupMasks(o);
                 }
               }
             });
@@ -653,6 +809,16 @@
       [boldBtn, italicBtn, underlineBtn, strikeBtn].forEach((b) => b && b.classList.remove('active'));
       const maskBoxEmpty = document.getElementById('imgMaskBox');
       if (maskBoxEmpty) maskBoxEmpty.style.display = 'none';
+      const borderBoxEmpty = document.getElementById('objBorderBox');
+      if (borderBoxEmpty) borderBoxEmpty.style.display = 'none';
+      const opElEmpty = document.getElementById('objOpacity');
+      const opValEmpty = document.getElementById('objOpacityVal');
+      if (opElEmpty) opElEmpty.value = 100;
+      if (opValEmpty) opValEmpty.textContent = '100%';
+      const shChkEmpty = document.getElementById('objShadowEnabled');
+      const shCtrlsEmpty = document.getElementById('objShadowControls');
+      if (shChkEmpty) shChkEmpty.checked = false;
+      if (shCtrlsEmpty) shCtrlsEmpty.style.display = 'none';
       const cornerRow = document.getElementById('rectCornerRow');
       if (cornerRow) cornerRow.style.display = 'none';
       return;
@@ -706,6 +872,46 @@
       document.querySelectorAll('#imgMaskGrid [data-img-mask]').forEach((b) => {
         b.classList.toggle('active', b.dataset.imgMask === curMask);
       });
+    }
+
+    // Opacidade
+    const opPct = Math.round(Math.max(0, Math.min(1, Number(obj.opacity ?? 1))) * 100);
+    const opEl = document.getElementById('objOpacity');
+    const opVal = document.getElementById('objOpacityVal');
+    if (opEl && document.activeElement !== opEl) opEl.value = opPct;
+    if (opVal) opVal.textContent = opPct + '%';
+
+    // Borda (formas e imagens)
+    const isShapeOrImg = ['rect', 'ellipse', 'circle', 'triangle', 'polygon', 'image'].includes(obj.type);
+    const borderBox = document.getElementById('objBorderBox');
+    if (borderBox) borderBox.style.display = isShapeOrImg ? 'flex' : 'none';
+    if (isShapeOrImg) {
+      const sw = Math.max(0, Math.round(Number(obj.strokeWidth ?? 0)));
+      const sColorHex = normalizeHexColor(obj.stroke) || '#ffffff';
+      const swEl = document.getElementById('objStrokeWidth');
+      const scEl = document.getElementById('objStrokeColor');
+      const shHint = document.getElementById('objStrokeHint');
+      if (swEl && document.activeElement !== swEl) swEl.value = obj.stroke ? sw : 0;
+      if (scEl && document.activeElement !== scEl) scEl.value = sColorHex;
+      if (shHint) shHint.textContent = (obj.stroke && sw > 0) ? (sw + ' px') : 'Sem borda';
+    }
+
+    // Sombra projetada (textos, formas e imagens)
+    const shObj = (obj.shadow && typeof obj.shadow === 'object') ? obj.shadow : null;
+    const shChk = document.getElementById('objShadowEnabled');
+    const shCtrls = document.getElementById('objShadowControls');
+    if (shChk) shChk.checked = Boolean(shObj);
+    if (shCtrls) shCtrls.style.display = shObj ? 'flex' : 'none';
+    if (shObj) {
+      const shCol = document.getElementById('objShadowColor');
+      const shBlur = document.getElementById('objShadowBlur');
+      const shX = document.getElementById('objShadowX');
+      const shY = document.getElementById('objShadowY');
+      const shHex = normalizeHexColor(shObj.color) || '#000000';
+      if (shCol && document.activeElement !== shCol) shCol.value = shHex;
+      if (shBlur && document.activeElement !== shBlur) shBlur.value = Math.round(Number(shObj.blur ?? 12));
+      if (shX && document.activeElement !== shX) shX.value = Math.round(Number(shObj.offsetX ?? 0));
+      if (shY && document.activeElement !== shY) shY.value = Math.round(Number(shObj.offsetY ?? 6));
     }
 
     const activeLink = String((isTxt ? eff.studioLink : obj.studioLink) || '').trim();
@@ -1067,6 +1273,88 @@
     }
   });
 
+  // === Controles de Opacidade, Borda e Sombra ===
+  const objOpacityEl = document.getElementById('objOpacity');
+  objOpacityEl?.addEventListener('input', (e) => {
+    const obj = canvas.getActiveObject();
+    if (!obj) return;
+    const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+    obj.set('opacity', Number((pct / 100).toFixed(2)));
+    const lbl = document.getElementById('objOpacityVal');
+    if (lbl) lbl.textContent = pct + '%';
+    canvas.requestRenderAll();
+  });
+  objOpacityEl?.addEventListener('change', () => {
+    if (typeof captureHistoryState === 'function') captureHistoryState();
+  });
+
+  function applyBorderFromInspector(recordHistory) {
+    const obj = canvas.getActiveObject();
+    if (!obj || !['rect', 'ellipse', 'circle', 'triangle', 'polygon', 'image'].includes(obj.type)) return;
+    const sw = Math.max(0, Math.min(24, Number(document.getElementById('objStrokeWidth')?.value) || 0));
+    const col = document.getElementById('objStrokeColor')?.value || '#ffffff';
+    if (sw > 0) {
+      obj.set({ stroke: col, strokeWidth: sw, strokeUniform: true });
+    } else {
+      obj.set({ stroke: null, strokeWidth: 0 });
+    }
+    const hint = document.getElementById('objStrokeHint');
+    if (hint) hint.textContent = sw > 0 ? (sw + ' px') : 'Sem borda';
+    obj.dirty = true;
+    canvas.requestRenderAll();
+    if (recordHistory && typeof captureHistoryState === 'function') captureHistoryState();
+  }
+
+  document.getElementById('objStrokeColor')?.addEventListener('input', () => {
+    const swEl = document.getElementById('objStrokeWidth');
+    if (swEl && (Number(swEl.value) || 0) === 0) swEl.value = 3;
+    applyBorderFromInspector(false);
+  });
+  document.getElementById('objStrokeColor')?.addEventListener('change', () => applyBorderFromInspector(true));
+  document.getElementById('objStrokeWidth')?.addEventListener('input', () => applyBorderFromInspector(false));
+  document.getElementById('objStrokeWidth')?.addEventListener('change', () => applyBorderFromInspector(true));
+
+  function hexToRgbaShadow(hex, alpha) {
+    const h = normalizeHexColor(hex) || '#000000';
+    const r = parseInt(h.slice(1, 3), 16);
+    const g = parseInt(h.slice(3, 5), 16);
+    const b = parseInt(h.slice(5, 7), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function applyShadowFromInspector(recordHistory) {
+    const obj = canvas.getActiveObject();
+    if (!obj) return;
+    const enabled = Boolean(document.getElementById('objShadowEnabled')?.checked);
+    const ctrls = document.getElementById('objShadowControls');
+    if (ctrls) ctrls.style.display = enabled ? 'flex' : 'none';
+    if (!enabled) {
+      obj.set('shadow', null);
+    } else {
+      const colHex = document.getElementById('objShadowColor')?.value || '#000000';
+      const blur = Math.max(0, Math.min(60, Number(document.getElementById('objShadowBlur')?.value ?? 12)));
+      const ox = Math.max(-50, Math.min(50, Number(document.getElementById('objShadowX')?.value ?? 0)));
+      const oy = Math.max(-50, Math.min(50, Number(document.getElementById('objShadowY')?.value ?? 6)));
+      obj.set('shadow', new fabric.Shadow({
+        color: hexToRgbaShadow(colHex, 0.45),
+        blur,
+        offsetX: ox,
+        offsetY: oy,
+        affectStroke: false,
+      }));
+    }
+    obj.dirty = true;
+    canvas.requestRenderAll();
+    if (recordHistory && typeof captureHistoryState === 'function') captureHistoryState();
+  }
+
+  document.getElementById('objShadowEnabled')?.addEventListener('change', () => applyShadowFromInspector(true));
+  ['objShadowColor', 'objShadowBlur', 'objShadowX', 'objShadowY'].forEach((id) => {
+    const el = document.getElementById(id);
+    el?.addEventListener('input', () => applyShadowFromInspector(false));
+    el?.addEventListener('change', () => applyShadowFromInspector(true));
+  });
+
   document.getElementById('objCharSpacing')?.addEventListener('input', (e) => {
     const obj = canvas.getActiveObject();
     if (!obj || !('charSpacing' in obj)) return;
@@ -1189,60 +1477,168 @@
   let isRestoringHistory = false;
   let guideVLine = null;
   let guideHLine = null;
-  const SNAP_THRESHOLD = 8;
+  let activeSmartGuides = [];
+  const SNAP_THRESHOLD = 7;
 
   function clearCenterGuides() {
-    let changed = false;
-    if (guideVLine) {
-      canvas.remove(guideVLine);
-      guideVLine = null;
-      changed = true;
-    }
-    if (guideHLine) {
-      canvas.remove(guideHLine);
-      guideHLine = null;
-      changed = true;
-    }
-    if (changed) {
+    if (activeSmartGuides.length > 0) {
+      activeSmartGuides = [];
       canvas.requestRenderAll();
     }
   }
 
-  function showCenterGuides(showV, showH) {
-    if (showV && !guideVLine) {
-      guideVLine = new fabric.Line([W / 2, 0, W / 2, H], {
-        stroke: '#f59e0b',
-        strokeWidth: 1.5,
-        strokeDashArray: [6, 4],
-        selectable: false,
-        evented: false,
-        excludeFromExport: true,
-      });
-      canvas.add(guideVLine);
-      guideVLine.bringToFront();
-    } else if (!showV && guideVLine) {
-      canvas.remove(guideVLine);
-      guideVLine = null;
-    }
-
-    if (showH && !guideHLine) {
-      guideHLine = new fabric.Line([0, H / 2, W, H / 2], {
-        stroke: '#f59e0b',
-        strokeWidth: 1.5,
-        strokeDashArray: [6, 4],
-        selectable: false,
-        evented: false,
-        excludeFromExport: true,
-      });
-      canvas.add(guideHLine);
-      guideHLine.bringToFront();
-    } else if (!showH && guideHLine) {
-      canvas.remove(guideHLine);
-      guideHLine = null;
-    }
-
+  function showCenterGuides() {
     canvas.requestRenderAll();
   }
+
+  function computeAndSnapSmartGuides(target, pointerEv) {
+    if (!target) return;
+    // Segurar Alt desativa o snap magnético para ajuste livre
+    if (pointerEv && pointerEv.altKey) {
+      clearCenterGuides();
+      return;
+    }
+
+    target.setCoords();
+    const b = target.getBoundingRect(true, true);
+    const mXs = [b.left, b.left + b.width / 2, b.left + b.width];
+    const mYs = [b.top, b.top + b.height / 2, b.top + b.height];
+
+    const vCandidates = [
+      { pos: W / 2, y1: 0, y2: H, kind: 'slide' },
+      { pos: 48, y1: 0, y2: H, kind: 'margin' },
+      { pos: W - 48, y1: 0, y2: H, kind: 'margin' },
+    ];
+    const hCandidates = [
+      { pos: H / 2, x1: 0, x2: W, kind: 'slide' },
+      { pos: 40, x1: 0, x2: W, kind: 'margin' },
+      { pos: H - 40, x1: 0, x2: W, kind: 'margin' },
+    ];
+
+    const activeMembers = (target.type === 'activeSelection' && typeof target.getObjects === 'function')
+      ? target.getObjects()
+      : [];
+
+    canvas.getObjects().forEach((o) => {
+      if (!o || o === target || o.excludeFromExport || o.visible === false) return;
+      if (activeMembers.includes(o)) return;
+      const ob = o.getBoundingRect(true, true);
+      const y1 = Math.max(0, Math.min(b.top, ob.top) - 14);
+      const y2 = Math.min(H, Math.max(b.top + b.height, ob.top + ob.height) + 14);
+      const x1 = Math.max(0, Math.min(b.left, ob.left) - 14);
+      const x2 = Math.min(W, Math.max(b.left + b.width, ob.left + ob.width) + 14);
+
+      vCandidates.push(
+        { pos: ob.left, y1, y2, kind: 'obj' },
+        { pos: ob.left + ob.width / 2, y1, y2, kind: 'obj' },
+        { pos: ob.left + ob.width, y1, y2, kind: 'obj' }
+      );
+      hCandidates.push(
+        { pos: ob.top, x1, x2, kind: 'obj' },
+        { pos: ob.top + ob.height / 2, x1, x2, kind: 'obj' },
+        { pos: ob.top + ob.height, x1, x2, kind: 'obj' }
+      );
+    });
+
+    let bestDx = null;
+    let bestAbsX = SNAP_THRESHOLD + 0.001;
+    for (let i = 0; i < mXs.length; i++) {
+      for (let j = 0; j < vCandidates.length; j++) {
+        const diff = vCandidates[j].pos - mXs[i];
+        const ad = Math.abs(diff);
+        if (ad < bestAbsX) {
+          bestAbsX = ad;
+          bestDx = diff;
+        }
+      }
+    }
+
+    let bestDy = null;
+    let bestAbsY = SNAP_THRESHOLD + 0.001;
+    for (let i = 0; i < mYs.length; i++) {
+      for (let j = 0; j < hCandidates.length; j++) {
+        const diff = hCandidates[j].pos - mYs[i];
+        const ad = Math.abs(diff);
+        if (ad < bestAbsY) {
+          bestAbsY = ad;
+          bestDy = diff;
+        }
+      }
+    }
+
+    if (bestDx !== null) target.set('left', (target.left || 0) + bestDx);
+    if (bestDy !== null) target.set('top', (target.top || 0) + bestDy);
+    if (bestDx !== null || bestDy !== null) target.setCoords();
+
+    const snapped = target.getBoundingRect(true, true);
+    const sXs = [snapped.left, snapped.left + snapped.width / 2, snapped.left + snapped.width];
+    const sYs = [snapped.top, snapped.top + snapped.height / 2, snapped.top + snapped.height];
+
+    const guides = [];
+    const seenV = new Set();
+    if (bestDx !== null) {
+      vCandidates.forEach((c) => {
+        if (sXs.some((x) => Math.abs(x - c.pos) <= 0.9)) {
+          const key = Math.round(c.pos) + ':' + c.kind;
+          if (!seenV.has(key)) {
+            seenV.add(key);
+            guides.push({ axis: 'v', pos: c.pos, a: c.y1, b: c.y2, kind: c.kind });
+          }
+        }
+      });
+    }
+    const seenH = new Set();
+    if (bestDy !== null) {
+      hCandidates.forEach((c) => {
+        if (sYs.some((y) => Math.abs(y - c.pos) <= 0.9)) {
+          const key = Math.round(c.pos) + ':' + c.kind;
+          if (!seenH.has(key)) {
+            seenH.add(key);
+            guides.push({ axis: 'h', pos: c.pos, a: c.x1, b: c.x2, kind: c.kind });
+          }
+        }
+      });
+    }
+
+    activeSmartGuides = guides;
+    canvas.requestRenderAll();
+  }
+
+  canvas.on('after:render', (opt) => {
+    if (!activeSmartGuides.length) return;
+    const ctx = opt?.ctx || canvas.getContext();
+    if (!ctx) return;
+    const vpt = canvas.viewportTransform || [1, 0, 0, 1, 0, 0];
+    const invZ = 1 / (canvas.getZoom() || 1);
+
+    ctx.save();
+    ctx.transform(vpt[0], vpt[1], vpt[2], vpt[3], vpt[4], vpt[5]);
+    ctx.lineWidth = 1.2 * invZ;
+
+    activeSmartGuides.forEach((g) => {
+      ctx.beginPath();
+      if (g.kind === 'slide') {
+        ctx.strokeStyle = '#f97316';
+        ctx.setLineDash([6 * invZ, 4 * invZ]);
+      } else if (g.kind === 'margin') {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.setLineDash([4 * invZ, 4 * invZ]);
+      } else {
+        ctx.strokeStyle = '#ec1e79';
+        ctx.setLineDash([]);
+      }
+      if (g.axis === 'v') {
+        ctx.moveTo(g.pos, g.a);
+        ctx.lineTo(g.pos, g.b);
+      } else {
+        ctx.moveTo(g.a, g.pos);
+        ctx.lineTo(g.b, g.pos);
+      }
+      ctx.stroke();
+    });
+
+    ctx.restore();
+  });
 
   function captureHistoryState() {
     if (isRestoringHistory || !slides[activeIdx]) return;
@@ -1253,7 +1649,7 @@
     canvas.setZoom(1);
     canvas.setDimensions({ width: W, height: H });
     const snap = {
-      canvas_json: canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'studioLink', 'studioMask', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']),
+      canvas_json: canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'studioLink', 'studioMask', 'studioShape', 'studioGroup', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']),
       backgroundColor: canvas.backgroundColor || '#1e1b4b',
       background_image: slides[activeIdx].background_image || null,
     };
@@ -1300,7 +1696,14 @@
             o.setControlsVisibility({ mt: false, mb: false, tl: false, tr: false, bl: false, br: false });
           }
         } else {
-          o.set({ selectable: true, evented: true });
+          o.set({
+  selectable: true,
+  evented: true,
+  scaleX: typeof o.scaleX === 'number' ? o.scaleX : 1,
+  scaleY: typeof o.scaleY === 'number' ? o.scaleY : 1,
+  cropX: typeof o.cropX === 'number' ? o.cropX : 0,
+  cropY: typeof o.cropY === 'number' ? o.cropY : 0,
+});
         }
       });
 
@@ -1364,24 +1767,8 @@ if (target.type === 'textbox') {
   });
 
   canvas.on('object:moving', (opt) => {
-    const target = opt.target;
-    if (!target || target === guideVLine || target === guideHLine) return;
-    const center = target.getCenterPoint();
-    const midX = W / 2;
-    const midY = H / 2;
-
-    const nearV = Math.abs(center.x - midX) <= SNAP_THRESHOLD;
-    const nearH = Math.abs(center.y - midY) <= SNAP_THRESHOLD;
-
-    if (nearV || nearH) {
-      target.setPositionByOrigin(
-        new fabric.Point(nearV ? midX : center.x, nearH ? midY : center.y),
-        'center',
-        'center'
-      );
-      target.setCoords();
-    }
-    showCenterGuides(nearV, nearH);
+    if (!opt?.target || opt.target.excludeFromExport) return;
+    computeAndSnapSmartGuides(opt.target, opt.e);
   });
 
   canvas.on('object:modified', (opt) => {
@@ -1412,13 +1799,13 @@ if (target.type === 'textbox') {
 
   canvas.on('object:added', (opt) => {
     if (isRestoringHistory) return;
-    if (opt.target && (opt.target === guideVLine || opt.target === guideHLine)) return;
+    if (opt.target && opt.target.excludeFromExport) return;
     captureHistoryState();
   });
 
   canvas.on('object:removed', (opt) => {
     if (isRestoringHistory) return;
-    if (opt.target && (opt.target === guideVLine || opt.target === guideHLine)) return;
+    if (opt.target && opt.target.excludeFromExport) return;
     captureHistoryState();
   });
 
@@ -1479,9 +1866,10 @@ if (target.type === 'textbox') {
           title: slides[i].title || `Lâmina ${i + 1}`,
           subtitle: slides[i].subtitle || '',
           body: slides[i].body || '',
+          notes: slides[i].notes || '',
           layout: 'canvas_16_9',
           background_image: slides[i].background_image || null,
-          canvas_json: canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'studioLink', 'studioMask', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']),
+          canvas_json: canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'studioLink', 'studioMask', 'studioShape', 'studioGroup', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']),
           image_data_url: dataUrl,
         });
       }
@@ -1636,7 +2024,7 @@ if (target.type === 'textbox') {
             slides[i].preview_image = uploadedPath;
             slides[i].photos = [uploadedPath];
             slides[i].layout = 'canvas_16_9';
-            slides[i].canvas_json = canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'studioLink', 'studioMask', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']);
+            slides[i].canvas_json = canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'studioLink', 'studioMask', 'studioShape', 'studioGroup', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']);
             slides[i].custom_edited = true;
           }
 
@@ -1658,6 +2046,7 @@ if (target.type === 'textbox') {
             clean.vehicle_id = clean.vehicle_id || proposalDefaultVehicleId;
             clean.layout = 'canvas_16_9';
             clean.title = clean.title || `Lâmina ${idx + 1}`;
+            clean.notes = String(clean.notes || '');
             clean.photos = clean.preview_image ? [clean.preview_image] : (Array.isArray(clean.photos) ? clean.photos : []);
             return clean;
           });
@@ -1682,9 +2071,15 @@ if (target.type === 'textbox') {
         markActiveProposalSlideDirty();
       });
     });
+    window.addEventListener('studio:batch-slides-dirty', (ev) => {
+      const idxs = Array.isArray(ev?.detail?.indices) ? ev.detail.indices : [];
+      idxs.forEach((idx) => {
+        if (slides[idx]) proposalDirtyKeys.add(ensurePropKey(slides[idx], idx));
+      });
+    });
     document.addEventListener('click', (e) => {
       if (isLoadingSlideCanvas) return;
-      if (e.target && e.target.closest('#objPropsBox button, #btnClearBg')) {
+      if (e.target && e.target.closest('#objPropsBox button, #objAlignBox button, #btnClearBg, #btnClearBgImg')) {
         markActiveProposalSlideDirty();
       }
     });
@@ -2100,34 +2495,66 @@ if (target.type === 'textbox') {
         const kind = btn.dataset.shape;
         shapePopover?.classList.remove('open');
         let created = null;
+        const common = { strokeUniform: true, studioShape: kind };
+
         if (kind === 'rect' || kind === 'round') {
-          created = new fabric.Rect({
-            left: 140,
-            top: 200,
-            width: 380,
-            height: 76,
-            rx: kind === 'round' ? 16 : 0,
-            ry: kind === 'round' ? 16 : 0,
+          created = new fabric.Rect(Object.assign({
+            left: 140, top: 200, width: 380, height: 84,
+            rx: kind === 'round' ? 16 : 0, ry: kind === 'round' ? 16 : 0,
             fill: '#ec1e79',
-          });
+          }, common));
+        } else if (kind === 'pill') {
+          created = new fabric.Rect(Object.assign({
+            left: 160, top: 210, width: 320, height: 64,
+            rx: 32, ry: 32,
+            fill: '#5b117a',
+          }, common));
         } else if (kind === 'circle') {
-          created = new fabric.Ellipse({
-            left: 220,
-            top: 180,
-            rx: 90,
-            ry: 90,
+          created = new fabric.Ellipse(Object.assign({
+            left: 220, top: 180, rx: 90, ry: 90,
             fill: '#f97316',
-          });
+          }, common));
+        } else if (kind === 'triangle') {
+          created = new fabric.Triangle(Object.assign({
+            left: 220, top: 180, width: 200, height: 174,
+            fill: '#f97316',
+          }, common));
+        } else if (kind === 'diamond') {
+          created = new fabric.Polygon([
+            { x: 95, y: 0 }, { x: 190, y: 95 }, { x: 95, y: 190 }, { x: 0, y: 95 },
+          ], Object.assign({ left: 220, top: 170, fill: '#5b117a' }, common));
+        } else if (kind === 'hexagon') {
+          created = new fabric.Polygon([
+            { x: 52, y: 0 }, { x: 156, y: 0 }, { x: 208, y: 90 },
+            { x: 156, y: 180 }, { x: 52, y: 180 }, { x: 0, y: 90 },
+          ], Object.assign({ left: 220, top: 170, fill: '#ec1e79' }, common));
+        } else if (kind === 'star') {
+          const pts = [];
+          for (let i = 0; i < 10; i++) {
+            const ang = (-90 + i * 36) * Math.PI / 180;
+            const r = i % 2 === 0 ? 95 : 38;
+            pts.push({ x: 95 + Math.cos(ang) * r, y: 95 + Math.sin(ang) * r });
+          }
+          created = new fabric.Polygon(pts, Object.assign({ left: 220, top: 170, fill: '#f59e0b' }, common));
+        } else if (kind === 'arrowRight') {
+          created = new fabric.Polygon([
+            { x: 0, y: 34 }, { x: 138, y: 34 }, { x: 138, y: 0 },
+            { x: 220, y: 68 }, { x: 138, y: 136 }, { x: 138, y: 102 }, { x: 0, y: 102 },
+          ], Object.assign({ left: 200, top: 200, fill: '#f97316' }, common));
+        } else if (kind === 'arrowLeft') {
+          created = new fabric.Polygon([
+            { x: 220, y: 34 }, { x: 82, y: 34 }, { x: 82, y: 0 },
+            { x: 0, y: 68 }, { x: 82, y: 136 }, { x: 82, y: 102 }, { x: 220, y: 102 },
+          ], Object.assign({ left: 200, top: 200, fill: '#f97316' }, common));
+        } else if (kind === 'parallelogram') {
+          created = new fabric.Polygon([
+            { x: 48, y: 0 }, { x: 280, y: 0 }, { x: 232, y: 96 }, { x: 0, y: 96 },
+          ], Object.assign({ left: 180, top: 210, fill: '#5b117a' }, common));
         } else if (kind === 'line') {
-          created = new fabric.Rect({
-            left: 120,
-            top: 260,
-            width: 460,
-            height: 6,
-            rx: 3,
-            ry: 3,
+          created = new fabric.Rect(Object.assign({
+            left: 120, top: 260, width: 460, height: 6, rx: 3, ry: 3,
             fill: '#ffffff',
-          });
+          }, common));
         }
         if (created) {
           canvas.add(created);
@@ -2200,7 +2627,7 @@ if (target.type === 'textbox') {
         const hidden = obj.visible === false;
         const label = obj.text
           ? obj.text.replace(/\s+/g, ' ').trim().slice(0, 22)
-          : (obj.studioTable ? ('Tabela ' + obj.studioTable.rows + '×' + obj.studioTable.cols) : (obj.type === 'image' ? 'Imagem' : (obj.type === 'ellipse' ? 'Círculo' : (obj.type === 'rect' ? 'Forma' : (obj.type || 'Elemento')))));
+          : (obj.studioTable ? ('Tabela ' + obj.studioTable.rows + '×' + obj.studioTable.cols) : (obj.type === 'group' ? ('Grupo (' + (typeof obj.getObjects === 'function' ? obj.getObjects().length : 0) + ')') : (obj.type === 'image' ? 'Imagem' : (({ rect: 'Retângulo', round: 'Arredondado', pill: 'Pílula', circle: 'Círculo', triangle: 'Triângulo', diamond: 'Losango', hexagon: 'Hexágono', star: 'Estrela', arrowRight: 'Seta →', arrowLeft: 'Seta ←', parallelogram: 'Inclinado', line: 'Linha' })[obj.studioShape] || (obj.type === 'ellipse' ? 'Círculo' : (obj.type === 'triangle' ? 'Triângulo' : (obj.type === 'polygon' ? 'Forma' : (obj.type === 'rect' ? 'Forma' : (obj.type || 'Elemento')))))))));
         return `
           <div class="layer-row ${isSel ? 'selected' : ''}" data-lidx="${idx}">
             <span class="layer-name">${escHtml(label || 'Elemento')}</span>
@@ -2296,7 +2723,7 @@ if (target.type === 'textbox') {
   (function initStudioTables() {
     const origGroupToObj = fabric.Group.prototype.toObject;
     fabric.Group.prototype.toObject = function (propsToInclude) {
-      return origGroupToObj.call(this, (propsToInclude || []).concat(['studioTable']));
+      return origGroupToObj.call(this, (propsToInclude || []).concat(['studioTable', 'studioGroup', 'studioLink']));
     };
 
     const tablePopover = document.getElementById('tablePopover');
@@ -2459,6 +2886,22 @@ if (target.type === 'textbox') {
       if (typeof captureHistoryState === 'function') captureHistoryState();
       return rebuilt;
     }
+    window.__studioRebuildImportedTables = function () {
+      const objs = canvas.getObjects().slice();
+      let rebuiltAny = false;
+      objs.forEach((o) => {
+        if (o && o.studioTable && (!o._objects || o._objects.length === 0)) {
+          const idx = canvas.getObjects().indexOf(o);
+          const grp = buildTableGroup(o.studioTable, o);
+          canvas.remove(o);
+          if (idx >= 0) canvas.insertAt(grp, idx, false);
+          else canvas.add(grp);
+          rebuiltAny = true;
+        }
+      });
+      if (rebuiltAny) canvas.requestRenderAll();
+    };
+
 
     // Grade 6x6 na barra superior
     if (pickerEl) {
@@ -2504,6 +2947,126 @@ if (target.type === 'textbox') {
       if (tablePopover && !tablePopover.contains(e.target) && !e.target.closest('#tbTableWrap')) {
         tablePopover.classList.remove('open');
       }
+    });
+
+    function formatBrl(val) {
+      const n = Number(val);
+      if (Number.isNaN(n)) return 'R$ 0,00';
+      return 'R$ ' + n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function insertTableFromConfig(rawCfg, statusText) {
+      tablePopover?.classList.remove('open');
+      const grp = buildTableGroup(rawCfg);
+      canvas.add(grp);
+      canvas.setActiveObject(grp);
+      canvas.requestRenderAll();
+      syncTableInspector();
+      if (typeof captureHistoryState === 'function') captureHistoryState();
+      if (statusText) setStatus(statusText);
+    }
+
+    function buildPricingTableConfig() {
+      const isProposalMode = new URLSearchParams(window.location.search).get('mode') === 'proposal';
+      const rows = [['Item / Entrega', 'Qtd.', 'Valor Unit.', 'Subtotal']];
+      let total = 0;
+
+      if (!isProposalMode && currentProduct && Array.isArray(currentProduct.items) && currentProduct.items.length > 0) {
+        const items = currentProduct.items.slice(0, 9);
+        items.forEach((it) => {
+          const qty = Number(it.quantity || 1);
+          const unit = Number(it.unit_value || 0);
+          const sub = qty * unit;
+          total += sub;
+          const qtyStr = (Number.isInteger(qty) ? String(qty) : qty.toLocaleString('pt-BR')) + (it.unit_label ? (' ' + it.unit_label) : '');
+          rows.push([
+            it.title || 'Entrega',
+            qtyStr,
+            unit > 0 ? formatBrl(unit) : '—',
+            sub > 0 ? formatBrl(sub) : '—',
+          ]);
+        });
+        const finalTotal = total > 0 ? total : Number(currentProduct.base_table_price || 0);
+        rows.push(['INVESTIMENTO TOTAL', '', '', finalTotal > 0 ? formatBrl(finalTotal) : 'Sob consulta']);
+      } else {
+        const basePrice = (!isProposalMode && currentProduct && Number(currentProduct.base_table_price || 0) > 0)
+          ? Number(currentProduct.base_table_price)
+          : 0;
+        if (basePrice > 0) {
+          rows.push([currentProduct.name || 'Cota Principal', '1 ação', formatBrl(basePrice), formatBrl(basePrice)]);
+          rows.push(['Entrega adicional', '1 un', 'R$ 0,00', 'R$ 0,00']);
+          rows.push(['INVESTIMENTO TOTAL', '', '', formatBrl(basePrice)]);
+        } else {
+          rows.push(['Inserções / Spots', '30 inserções', 'R$ 350,00', 'R$ 10.500,00']);
+          rows.push(['Ação Promocional / Digital', '1 ação', 'R$ 4.500,00', 'R$ 4.500,00']);
+          rows.push(['INVESTIMENTO TOTAL', '', '', 'R$ 15.000,00']);
+        }
+      }
+
+      return {
+        rows: rows.length,
+        cols: 4,
+        width: 920,
+        rowHeight: 46,
+        headerBg: '#5b117a',
+        headerColor: '#ffffff',
+        cellBg: '#ffffff',
+        zebraBg: '#f8fafc',
+        textColor: '#0f172a',
+        borderColor: '#cbd5e1',
+        fontSize: 15,
+        fontFamily: 'Montserrat',
+        textAlign: 'left',
+        hasHeader: true,
+        data: rows,
+      };
+    }
+
+    document.getElementById('btnInsertPricingTable')?.addEventListener('click', () => {
+      insertTableFromConfig(buildPricingTableConfig(), 'Tabela de valores inserida (duplo clique para editar ou colar do Excel).');
+    });
+
+    document.getElementById('btnInsertScheduleTable')?.addEventListener('click', () => {
+      insertTableFromConfig({
+        rows: 4,
+        cols: 3,
+        width: 880,
+        rowHeight: 46,
+        headerBg: '#0f172a',
+        headerColor: '#ffffff',
+        cellBg: '#ffffff',
+        zebraBg: '#f1f5f9',
+        textColor: '#0f172a',
+        borderColor: '#cbd5e1',
+        fontSize: 15,
+        fontFamily: 'Montserrat',
+        textAlign: 'left',
+        hasHeader: true,
+        data: [
+          ['Etapa / Fase', 'Entregas Previstas', 'Período / Prazo'],
+          ['Pré-campanha', 'Chamadas de expectativa e alinhamento', 'Semana 1'],
+          ['Execução', 'Veiculação principal e cobertura digital', 'Semanas 2 e 3'],
+          ['Pós-venda', 'Relatório de entregas e checking', 'Semana 4'],
+        ],
+      }, 'Tabela de cronograma inserida (duplo clique para editar).');
+    });
+
+    const TABLE_THEMES = {
+      pampa:   { headerBg: '#5b117a', headerColor: '#ffffff', cellBg: '#ffffff', zebraBg: '#f3f4f6', textColor: '#1f2937', borderColor: '#cbd5e1' },
+      magenta: { headerBg: '#ec1e79', headerColor: '#ffffff', cellBg: '#ffffff', zebraBg: '#fdf2f8', textColor: '#1f2937', borderColor: '#fbcfe8' },
+      orange:  { headerBg: '#ea580c', headerColor: '#ffffff', cellBg: '#ffffff', zebraBg: '#fff7ed', textColor: '#1f2937', borderColor: '#fed7aa' },
+      slate:   { headerBg: '#0f172a', headerColor: '#ffffff', cellBg: '#ffffff', zebraBg: '#f1f5f9', textColor: '#0f172a', borderColor: '#cbd5e1' },
+      clean:   { headerBg: '#e2e8f0', headerColor: '#0f172a', cellBg: '#ffffff', zebraBg: '#f8fafc', textColor: '#1e293b', borderColor: '#e2e8f0' },
+    };
+
+    document.querySelectorAll('#tblThemePresets [data-tbl-theme]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const obj = canvas.getActiveObject();
+        const theme = TABLE_THEMES[btn.dataset.tblTheme];
+        if (!obj || !obj.studioTable || !theme) return;
+        const cfg = Object.assign(normalizeTableCfg(obj.studioTable), theme);
+        replaceActiveTable(cfg, obj);
+      });
     });
 
     function syncTableInspector() {
@@ -2585,6 +3148,9 @@ if (target.type === 'textbox') {
     // Modal Editor de Células
     function renderModalGrid() {
       if (!editorGrid || !modalDraft) return;
+      const dimBadge = document.getElementById('tblModalDimBadge');
+      if (dimBadge) dimBadge.textContent = `${modalDraft.rows} × ${modalDraft.cols}`;
+
       editorGrid.innerHTML = modalDraft.data.map((row, r) => {
         return '<tr>' + row.map((val, c) => {
           const safe = String(val ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -2597,6 +3163,45 @@ if (target.type === 'textbox') {
           const r = Number(ta.dataset.mr);
           const c = Number(ta.dataset.mc);
           if (modalDraft?.data?.[r]) modalDraft.data[r][c] = ta.value;
+        });
+
+        // Colar bloco direto do Excel / Google Sheets (TSV)
+        ta.addEventListener('paste', (e) => {
+          const raw = e.clipboardData?.getData('text/plain') || '';
+          if (!raw.includes('\t') && !raw.includes('\n')) return;
+          const parsedRows = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+          if (parsedRows.length > 1 && parsedRows[parsedRows.length - 1] === '') parsedRows.pop();
+          const matrix = parsedRows.map((line) => line.split('\t'));
+          if (matrix.length <= 1 && (matrix[0]?.length || 0) <= 1) return;
+
+          e.preventDefault();
+          const startR = Number(ta.dataset.mr);
+          const startC = Number(ta.dataset.mc);
+          const needRows = Math.min(12, Math.max(modalDraft.rows, startR + matrix.length));
+          const maxColsInPaste = Math.max(...matrix.map((row) => row.length));
+          const needCols = Math.min(8, Math.max(modalDraft.cols, startC + maxColsInPaste));
+
+          modalDraft.rows = needRows;
+          modalDraft.cols = needCols;
+          modalDraft = normalizeTableCfg(modalDraft);
+
+          for (let dr = 0; dr < matrix.length && (startR + dr) < modalDraft.rows; dr++) {
+            for (let dc = 0; dc < matrix[dr].length && (startC + dc) < modalDraft.cols; dc++) {
+              modalDraft.data[startR + dr][startC + dc] = String(matrix[dr][dc] ?? '').trim();
+            }
+          }
+          renderModalGrid();
+          setStatus('Células coladas do Excel/Planilha.');
+        });
+
+        ta.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            document.getElementById('btnApplyTblModal')?.click();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            closeTableModal();
+          }
         });
       });
     }
@@ -2670,6 +3275,1476 @@ if (target.type === 'textbox') {
         cfg.width = Math.max(220, Math.min(1200, Math.round((t.width || cfg.width) * sx)));
         cfg.rowHeight = Math.max(28, Math.min(140, Math.round(cfg.rowHeight * sy)));
         replaceActiveTable(cfg, t);
+      }
+    });
+  })();
+  // === Fase 8: Transform (X/Y/L/A/° + Flip), Pincel, Conta-gotas, Pan/Zoom & Mini-barra Flutuante ===
+  (function initPhase8PrecisionUx() {
+    const posXEl = document.getElementById('objPosX');
+    const posYEl = document.getElementById('objPosY');
+    const dimWEl = document.getElementById('objDimW');
+    const dimHEl = document.getElementById('objDimH');
+    const angleEl = document.getElementById('objAngle');
+    const flipHBtn = document.getElementById('btnFlipH');
+    const flipVBtn = document.getElementById('btnFlipV');
+    const lockAspectBtn = document.getElementById('btnLockAspect');
+    let aspectLocked = true;
+
+    lockAspectBtn?.addEventListener('click', () => {
+      aspectLocked = !aspectLocked;
+      lockAspectBtn.classList.toggle('active', aspectLocked);
+    });
+
+    function syncTransformUi() {
+      const obj = canvas.getActiveObject();
+      const disabled = !obj || obj.type === 'activeSelection';
+      [posXEl, posYEl, dimWEl, dimHEl, angleEl, flipHBtn, flipVBtn].forEach((el) => {
+        if (el) el.disabled = disabled;
+      });
+      if (disabled) {
+        [posXEl, posYEl, dimWEl, dimHEl].forEach((el) => { if (el && document.activeElement !== el) el.value = ''; });
+        if (angleEl && document.activeElement !== angleEl) angleEl.value = 0;
+        flipHBtn?.classList.remove('active');
+        flipVBtn?.classList.remove('active');
+        return;
+      }
+      const sw = Math.round(obj.getScaledWidth());
+      const sh = Math.round(obj.getScaledHeight());
+      if (posXEl && document.activeElement !== posXEl) posXEl.value = Math.round(obj.left || 0);
+      if (posYEl && document.activeElement !== posYEl) posYEl.value = Math.round(obj.top || 0);
+      if (dimWEl && document.activeElement !== dimWEl) dimWEl.value = sw;
+      if (dimHEl && document.activeElement !== dimHEl) {
+        dimHEl.value = sh;
+        dimHEl.disabled = isTextObject(obj);
+      }
+      if (angleEl && document.activeElement !== angleEl) angleEl.value = Math.round(obj.angle || 0);
+      flipHBtn?.classList.toggle('active', Boolean(obj.flipX));
+      flipVBtn?.classList.toggle('active', Boolean(obj.flipY));
+    }
+
+    function applyTransformField(field, rawVal, recordHistory) {
+      const obj = canvas.getActiveObject();
+      if (!obj || obj.type === 'activeSelection') return;
+      const val = Number(rawVal);
+      if (Number.isNaN(val)) return;
+
+      if (field === 'x') {
+        obj.set('left', val);
+      } else if (field === 'y') {
+        obj.set('top', val);
+      } else if (field === 'angle') {
+        obj.set('angle', ((val % 360) + 360) % 360);
+      } else if (field === 'w' && val >= 4) {
+        const curW = Math.max(1, obj.getScaledWidth());
+        const curH = Math.max(1, obj.getScaledHeight());
+        const ratio = val / curW;
+        if (isTextObject(obj)) {
+          obj.set({ width: Math.max(40, Math.round(val)), scaleX: 1, scaleY: 1 });
+          if (typeof obj.initDimensions === 'function') obj.initDimensions();
+        } else if (obj.type === 'rect') {
+          const nextH = aspectLocked ? Math.max(4, Math.round(curH * ratio)) : curH;
+          obj.set({ width: Math.round(val), height: nextH, scaleX: 1, scaleY: 1 });
+        } else {
+          const baseW = Math.max(1, obj.width || 1);
+          const nextSX = val / baseW;
+          if (aspectLocked) {
+            obj.set({ scaleX: nextSX, scaleY: (obj.scaleY || 1) * ratio });
+          } else {
+            obj.set('scaleX', nextSX);
+          }
+          if (obj.type === 'image' && obj.studioMask === 'circle' && typeof applyImageMask === 'function') {
+            applyImageMask(obj, 'circle', true);
+          }
+        }
+      } else if (field === 'h' && val >= 4 && !isTextObject(obj)) {
+        const curW = Math.max(1, obj.getScaledWidth());
+        const curH = Math.max(1, obj.getScaledHeight());
+        const ratio = val / curH;
+        if (obj.type === 'rect') {
+          const nextW = aspectLocked ? Math.max(4, Math.round(curW * ratio)) : curW;
+          obj.set({ width: nextW, height: Math.round(val), scaleX: 1, scaleY: 1 });
+        } else {
+          const baseH = Math.max(1, obj.height || 1);
+          const nextSY = val / baseH;
+          if (aspectLocked) {
+            obj.set({ scaleY: nextSY, scaleX: (obj.scaleX || 1) * ratio });
+          } else {
+            obj.set('scaleY', nextSY);
+          }
+          if (obj.type === 'image' && obj.studioMask === 'circle' && typeof applyImageMask === 'function') {
+            applyImageMask(obj, 'circle', true);
+          }
+        }
+      }
+
+      obj.dirty = true;
+      obj.setCoords();
+      canvas.requestRenderAll();
+      syncTransformUi();
+      if (recordHistory) {
+        if (obj.studioTable) {
+          canvas.fire('object:modified', { target: obj });
+        } else if (typeof captureHistoryState === 'function') {
+          captureHistoryState();
+        }
+      }
+    }
+
+    [
+      [posXEl, 'x'],
+      [posYEl, 'y'],
+      [dimWEl, 'w'],
+      [dimHEl, 'h'],
+      [angleEl, 'angle'],
+    ].forEach(([el, key]) => {
+      el?.addEventListener('input', (e) => applyTransformField(key, e.target.value, false));
+      el?.addEventListener('change', (e) => applyTransformField(key, e.target.value, true));
+    });
+
+    flipHBtn?.addEventListener('click', () => {
+      const obj = canvas.getActiveObject();
+      if (!obj || obj.type === 'activeSelection') return;
+      obj.set('flipX', !obj.flipX);
+      obj.dirty = true;
+      canvas.requestRenderAll();
+      syncTransformUi();
+      if (typeof captureHistoryState === 'function') captureHistoryState();
+    });
+
+    flipVBtn?.addEventListener('click', () => {
+      const obj = canvas.getActiveObject();
+      if (!obj || obj.type === 'activeSelection') return;
+      obj.set('flipY', !obj.flipY);
+      obj.dirty = true;
+      canvas.requestRenderAll();
+      syncTransformUi();
+      if (typeof captureHistoryState === 'function') captureHistoryState();
+    });
+
+    ['selection:created', 'selection:updated', 'selection:cleared', 'object:moving', 'object:scaling', 'object:rotating', 'object:modified'].forEach((ev) => {
+      canvas.on(ev, syncTransformUi);
+    });
+    setTimeout(syncTransformUi, 200);
+
+    // === 2. Pincel de Formatação ===
+    const painterBtn = document.getElementById('tbFormatPainter');
+    const canvasArea = document.querySelector('.canvas-area');
+    let painterStyle = null;
+
+    function disarmPainter() {
+      painterStyle = null;
+      painterBtn?.classList.remove('active');
+      canvasArea?.classList.remove('painter-mode');
+    }
+
+    painterBtn?.addEventListener('click', () => {
+      if (painterStyle) {
+        disarmPainter();
+        setStatus('Pincel de formatação cancelado.');
+        return;
+      }
+      const obj = canvas.getActiveObject();
+      if (!obj || obj.type === 'activeSelection') {
+        setStatus('Selecione um elemento para copiar o estilo.');
+        return;
+      }
+      if (isTextObject(obj)) {
+        const range = getActiveTextRange(obj);
+        const eff = getEffectiveTextStyle(obj, range);
+        painterStyle = {
+          kind: 'text',
+          fontFamily: eff.fontFamily,
+          fontSize: eff.fontSize,
+          fill: eff.fill,
+          fontWeight: eff.fontWeight,
+          fontStyle: eff.fontStyle,
+          underline: eff.underline,
+          linethrough: eff.linethrough,
+          textAlign: obj.textAlign || 'left',
+          charSpacing: obj.charSpacing || 0,
+          lineHeight: obj.lineHeight || 1.16,
+          opacity: obj.opacity ?? 1,
+          shadow: obj.shadow ? JSON.parse(JSON.stringify(obj.shadow)) : null,
+        };
+      } else {
+        painterStyle = {
+          kind: 'shape',
+          fill: obj.fill,
+          stroke: obj.stroke || null,
+          strokeWidth: obj.strokeWidth || 0,
+          opacity: obj.opacity ?? 1,
+          rx: obj.type === 'rect' ? (obj.rx || 0) : null,
+          shadow: obj.shadow ? JSON.parse(JSON.stringify(obj.shadow)) : null,
+          studioMask: obj.type === 'image' ? (obj.studioMask || 'none') : null,
+        };
+      }
+      painterBtn.classList.add('active');
+      canvasArea?.classList.add('painter-mode');
+      setStatus('Pincel ativo: clique no elemento de destino (Shift mantém ativo · Esc cancela).');
+    });
+
+    canvas.on('mouse:down', (opt) => {
+      if (!painterStyle) return;
+      const target = opt?.target;
+      if (!target || target.excludeFromExport) return;
+
+      if (painterStyle.kind === 'text' && isTextObject(target)) {
+        ['fontFamily', 'fontSize', 'fill', 'fontWeight', 'fontStyle', 'underline', 'linethrough'].forEach((prop) => {
+          if (painterStyle[prop] !== undefined) {
+            clearStylePropFromAllChars(target, prop);
+            target.set(prop, painterStyle[prop]);
+          }
+        });
+        target.set({
+          textAlign: painterStyle.textAlign,
+          charSpacing: painterStyle.charSpacing,
+          lineHeight: painterStyle.lineHeight,
+          opacity: painterStyle.opacity,
+          shadow: painterStyle.shadow ? new fabric.Shadow(painterStyle.shadow) : null,
+        });
+        if (typeof target.initDimensions === 'function') target.initDimensions();
+      } else if (painterStyle.kind === 'shape' && !isTextObject(target) && !target.studioTable) {
+        if (target.type !== 'image' && typeof painterStyle.fill === 'string') {
+          target.set('fill', painterStyle.fill);
+        }
+        target.set({
+          stroke: painterStyle.stroke,
+          strokeWidth: painterStyle.strokeWidth,
+          strokeUniform: true,
+          opacity: painterStyle.opacity,
+          shadow: painterStyle.shadow ? new fabric.Shadow(painterStyle.shadow) : null,
+        });
+        if (target.type === 'rect' && painterStyle.rx !== null) {
+          target.set({ rx: painterStyle.rx, ry: painterStyle.rx });
+        }
+        if (target.type === 'image' && painterStyle.studioMask && typeof applyImageMask === 'function') {
+          applyImageMask(target, painterStyle.studioMask, true);
+        }
+      } else {
+        if (typeof painterStyle.fill === 'string' && target.type !== 'image' && !target.studioTable) {
+          if (isTextObject(target)) clearStylePropFromAllChars(target, 'fill');
+          target.set('fill', painterStyle.fill);
+        }
+        target.set({
+          opacity: painterStyle.opacity,
+          shadow: painterStyle.shadow ? new fabric.Shadow(painterStyle.shadow) : null,
+        });
+      }
+
+      target.dirty = true;
+      target.setCoords();
+      canvas.setActiveObject(target);
+      canvas.requestRenderAll();
+      syncInspectorFromActive();
+      if (typeof captureHistoryState === 'function') captureHistoryState();
+
+      if (!opt?.e?.shiftKey) {
+        disarmPainter();
+      }
+      setStatus('Estilo aplicado.');
+    });
+
+    // === 3. Conta-gotas (EyeDropper API) ===
+    document.getElementById('tbEyedropper')?.addEventListener('click', async () => {
+      if (typeof window.EyeDropper !== 'function') {
+        setStatus('Conta-gotas nativo disponível no Chrome/Edge.');
+        document.getElementById('objFillColor')?.click();
+        return;
+      }
+      try {
+        const dropper = new window.EyeDropper();
+        const res = await dropper.open();
+        const hex = normalizeHexColor(res?.sRGBHex);
+        if (!hex) return;
+        const obj = canvas.getActiveObject();
+        if (obj && !obj.studioTable && obj.type !== 'image') {
+          applyTextStyleProp(obj, 'fill', hex, true);
+          syncInspectorFromActive();
+          setStatus('Cor aplicada: ' + hex.toUpperCase());
+        } else {
+          canvas.backgroundColor = hex;
+          const bgInp = document.getElementById('slideBgColor');
+          if (bgInp) bgInp.value = hex;
+          canvas.requestRenderAll();
+          if (typeof captureHistoryState === 'function') captureHistoryState();
+          setStatus('Cor aplicada no fundo: ' + hex.toUpperCase());
+        }
+        navigator.clipboard?.writeText?.(hex.toUpperCase()).catch(() => {});
+      } catch (_) {
+        // Usuário cancelou com Esc
+      }
+    });
+
+    // === 4. Navegação fluida: Ctrl + Scroll (Zoom) e Espaço + Arrastar (Pan) ===
+    const stageEl = document.querySelector('.canvas-stage');
+    const frameWrap = document.querySelector('.canvas-frame-wrap');
+    const zoomLabelEl = document.getElementById('tbZoomLabel');
+    let panX = 0;
+    let panY = 0;
+    let spaceHeld = false;
+    let isPanning = false;
+    let panStartX = 0;
+    let panStartY = 0;
+    let panOriginX = 0;
+    let panOriginY = 0;
+
+    function applyStagePan() {
+      if (!frameWrap) return;
+      frameWrap.style.transform = (panX === 0 && panY === 0) ? '' : `translate(${Math.round(panX)}px, ${Math.round(panY)}px)`;
+    }
+
+    function resetStagePan() {
+      panX = 0;
+      panY = 0;
+      applyStagePan();
+    }
+
+    document.getElementById('tbZoomFit')?.addEventListener('click', resetStagePan);
+    zoomLabelEl?.addEventListener('click', resetStagePan);
+    document.getElementById('slidesList')?.addEventListener('click', resetStagePan);
+    window.addEventListener('resize', resetStagePan);
+
+    canvasArea?.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const cur = canvas.getZoom() || 1;
+      const step = e.deltaY < 0 ? 0.1 : -0.1;
+      const next = Math.max(0.25, Math.min(2.5, Number((cur + step).toFixed(2))));
+      canvas.setZoom(next);
+      canvas.setDimensions({ width: Math.round(W * next), height: Math.round(H * next) });
+      canvas.requestRenderAll();
+      if (zoomLabelEl) zoomLabelEl.textContent = Math.round(next * 100) + '%';
+      hideFloatBar();
+    }, { passive: false });
+
+    window.__studioForceReleasePointer = function () {
+      try {
+        if (typeof stopSpacePan === 'function') stopSpacePan();
+      } catch (_) {}
+      try {
+        if (typeof clearCenterGuides === 'function') clearCenterGuides();
+      } catch (_) {}
+      try {
+        if (typeof canvas !== 'undefined' && canvas) {
+          if (canvas._currentTransform) canvas._currentTransform = null;
+          if (canvas.upperCanvasEl) canvas.upperCanvasEl.style.cursor = 'default';
+          canvas.skipTargetFind = false;
+          canvas.selection = true;
+          canvas.requestRenderAll();
+        }
+      } catch (_) {}
+    };
+
+    ['mouseup', 'pointerup', 'pointercancel', 'blur'].forEach((evName) => {
+      window.addEventListener(evName, () => {
+        if (typeof window.__studioForceReleasePointer === 'function') {
+          window.__studioForceReleasePointer();
+        }
+      });
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const activeTag = document.activeElement?.tagName || '';
+      const activeObj = (typeof canvas !== 'undefined' && canvas?.getActiveObject) ? canvas.getActiveObject() : null;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag) || (activeObj && activeObj.isEditing)) {
+        return;
+      }
+      if (typeof window.__studioForceReleasePointer === 'function') {
+        window.__studioForceReleasePointer();
+      }
+      if (activeObj && !activeObj.isEditing && typeof canvas?.discardActiveObject === 'function') {
+        canvas.discardActiveObject();
+        canvas.requestRenderAll();
+      }
+    });
+
+    function stopSpacePan() {
+      if (!spaceHeld && !isPanning) return;
+      spaceHeld = false;
+      isPanning = false;
+      stageEl?.classList.remove('pan-ready', 'pan-dragging');
+      canvas.selection = true;
+      canvas.skipTargetFind = false;
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && painterStyle) {
+        disarmPainter();
+        setStatus('Pincel cancelado.');
+        return;
+      }
+      if (e.code !== 'Space' || e.repeat) return;
+      const tag = document.activeElement?.tagName || '';
+      const activeObj = canvas.getActiveObject();
+      if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(tag) || (activeObj && activeObj.isEditing)) return;
+      e.preventDefault();
+      spaceHeld = true;
+      stageEl?.classList.add('pan-ready');
+      canvas.selection = false;
+      canvas.skipTargetFind = true;
+    });
+
+    document.addEventListener('keyup', (e) => {
+      if (e.code === 'Space') stopSpacePan();
+    });
+    window.addEventListener('blur', stopSpacePan);
+
+    stageEl?.addEventListener('mousedown', (e) => {
+      if (!spaceHeld) return;
+      e.preventDefault();
+      isPanning = true;
+      panStartX = e.clientX;
+      panStartY = e.clientY;
+      panOriginX = panX;
+      panOriginY = panY;
+      stageEl.classList.add('pan-dragging');
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isPanning) return;
+      panX = panOriginX + (e.clientX - panStartX);
+      panY = panOriginY + (e.clientY - panStartY);
+      applyStagePan();
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!isPanning) return;
+      isPanning = false;
+      stageEl?.classList.remove('pan-dragging');
+    });
+
+    // === 5. Mini-barra Flutuante ao Selecionar Trecho de Texto ===
+    const floatBar = document.getElementById('studioFloatTextBar');
+    const ftbColor = document.getElementById('ftbColor');
+    const ftbBold = document.getElementById('ftbBold');
+    const ftbItalic = document.getElementById('ftbItalic');
+    const ftbUnderline = document.getElementById('ftbUnderline');
+    const ftbStrike = document.getElementById('ftbStrike');
+
+    function hideFloatBar() {
+      floatBar?.classList.remove('open');
+    }
+
+    function updateFloatBar() {
+      if (!floatBar) return;
+      const obj = canvas.getActiveObject();
+      if (!isTextObject(obj) || !obj.isEditing) {
+        if (document.activeElement !== ftbColor) hideFloatBar();
+        return;
+      }
+      const range = getActiveTextRange(obj);
+      if (!range || range.end <= range.start) {
+        hideFloatBar();
+        return;
+      }
+
+      const eff = getEffectiveTextStyle(obj, range);
+      const hex = normalizeHexColor(eff.fill);
+      if (hex && ftbColor && document.activeElement !== ftbColor) ftbColor.value = hex;
+      const isBold = eff.fontWeight === 'bold' || Number(eff.fontWeight) >= 600;
+      ftbBold?.classList.toggle('active', Boolean(isBold));
+      ftbItalic?.classList.toggle('active', eff.fontStyle === 'italic');
+      ftbUnderline?.classList.toggle('active', Boolean(eff.underline));
+      ftbStrike?.classList.toggle('active', Boolean(eff.linethrough));
+
+      const rect = canvas.upperCanvasEl.getBoundingClientRect();
+      const b = obj.getBoundingRect(true, true);
+      const z = canvas.getZoom() || 1;
+      const centerX = rect.left + (b.left + b.width / 2) * z;
+      let topY = rect.top + b.top * z - 44;
+      if (topY < 56) topY = rect.top + (b.top + b.height) * z + 10;
+
+      floatBar.classList.add('open');
+      const barW = floatBar.offsetWidth || 270;
+      const leftX = Math.max(12, Math.min(window.innerWidth - barW - 12, centerX - barW / 2));
+      floatBar.style.left = Math.round(leftX) + 'px';
+      floatBar.style.top = Math.round(topY) + 'px';
+    }
+
+    floatBar?.querySelectorAll('[data-keep-sel="1"]').forEach((btn) => {
+      btn.addEventListener('mousedown', (e) => e.preventDefault());
+    });
+
+    ftbColor?.addEventListener('input', (e) => {
+      const obj = canvas.getActiveObject();
+      if (obj) {
+        applyTextStyleProp(obj, 'fill', e.target.value, false);
+        syncInspectorFromActive();
+      }
+    });
+    ftbColor?.addEventListener('change', () => {
+      if (typeof captureHistoryState === 'function') captureHistoryState();
+    });
+    ftbBold?.addEventListener('click', () => { toggleBoldAction(); updateFloatBar(); });
+    ftbItalic?.addEventListener('click', () => { toggleItalicAction(); updateFloatBar(); });
+    ftbUnderline?.addEventListener('click', () => { toggleUnderlineAction(); updateFloatBar(); });
+    ftbStrike?.addEventListener('click', () => { toggleStrikeAction(); updateFloatBar(); });
+    document.getElementById('ftbUpper')?.addEventListener('click', () => { applyTextCaseTransform('upper'); updateFloatBar(); });
+    document.getElementById('ftbLower')?.addEventListener('click', () => { applyTextCaseTransform('lower'); updateFloatBar(); });
+    document.getElementById('ftbLink')?.addEventListener('click', () => { hideFloatBar(); focusLinkInput(); });
+
+    canvas.on('text:selection:changed', updateFloatBar);
+    canvas.on('text:editing:exited', () => {
+      if (document.activeElement !== ftbColor) hideFloatBar();
+    });
+    canvas.on('selection:cleared', hideFloatBar);
+    canvas.on('object:moving', hideFloatBar);
+  })();
+  // === Fase 9: Variáveis Dinâmicas, Notas do Apresentador e Modo Apresentação ===
+  (function initPhase9ProposalAndPresent() {
+    // 1. Notas do apresentador por lâmina
+    const notesInput = document.getElementById('slideNotesInput');
+    notesInput?.addEventListener('input', (e) => {
+      if (!slides[activeIdx]) return;
+      slides[activeIdx].notes = e.target.value;
+    });
+
+    // 2. Inserção rápida de variáveis dinâmicas ({{cliente}}, {{agencia}}, etc.)
+    function insertVariableToken(token) {
+      if (!token) return;
+      const obj = canvas.getActiveObject();
+      const ti = document.getElementById('objTextInput');
+
+      if (isTextObject(obj)) {
+        const curText = String(obj.text || '');
+        if (obj.isEditing && typeof obj.selectionStart === 'number') {
+          const s = obj.selectionStart;
+          const e = typeof obj.selectionEnd === 'number' ? obj.selectionEnd : s;
+          const next = curText.slice(0, s) + token + curText.slice(e);
+          obj.set('text', next);
+          const nextCaret = s + token.length;
+          obj.selectionStart = nextCaret;
+          obj.selectionEnd = nextCaret;
+          if (obj.hiddenTextarea) {
+            obj.hiddenTextarea.value = next;
+            obj.hiddenTextarea.selectionStart = nextCaret;
+            obj.hiddenTextarea.selectionEnd = nextCaret;
+          }
+        } else if (ti && document.activeElement === ti) {
+          const s = ti.selectionStart ?? curText.length;
+          const e = ti.selectionEnd ?? s;
+          const next = curText.slice(0, s) + token + curText.slice(e);
+          ti.value = next;
+          obj.set('text', next);
+          ti.selectionStart = ti.selectionEnd = s + token.length;
+        } else {
+          const sep = (curText.length > 0 && !/\s$/.test(curText)) ? ' ' : '';
+          const next = curText + sep + token;
+          obj.set('text', next);
+        }
+        obj.dirty = true;
+        if (typeof obj.initDimensions === 'function') obj.initDimensions();
+        obj.setCoords();
+        canvas.requestRenderAll();
+        syncInspectorFromActive();
+        if (typeof captureHistoryState === 'function') captureHistoryState();
+        setStatus('Variável inserida: ' + token);
+        return;
+      }
+
+      // Se não há caixa de texto selecionada, cria uma pronta com a variável
+      const tb = new fabric.Textbox(token, {
+        left: 120,
+        top: 160,
+        width: 480,
+        fontFamily: 'Montserrat',
+        fontSize: 32,
+        fontWeight: '700',
+        fill: '#ffffff',
+        splitByGrapheme: false,
+        objectCaching: false,
+      });
+      tb.setControlsVisibility({ mt: false, mb: false, tl: false, tr: false, bl: false, br: false });
+      canvas.add(tb);
+      canvas.setActiveObject(tb);
+      canvas.requestRenderAll();
+      syncInspectorFromActive();
+      if (typeof captureHistoryState === 'function') captureHistoryState();
+      setStatus('Caixa de texto criada com ' + token);
+    }
+
+    document.querySelectorAll('#proposalVarsBox [data-var]').forEach((chip) => {
+      chip.addEventListener('mousedown', (e) => e.preventDefault());
+      chip.addEventListener('click', () => insertVariableToken(chip.dataset.var));
+    });
+
+    // 3. Modo Apresentação em Tela Cheia
+    const overlay = document.getElementById('studioPresentOverlay');
+    const slideImg = document.getElementById('presentSlideImg');
+    const loadingEl = document.getElementById('presentLoading');
+    const counterEl = document.getElementById('presentCounter');
+    const titleEl = document.getElementById('presentSlideTitle');
+    const notesDrawer = document.getElementById('presentNotesDrawer');
+    const notesBody = document.getElementById('presentNotesBody');
+    const btnPrev = document.getElementById('btnPresentPrev');
+    const btnNext = document.getElementById('btnPresentNext');
+    const btnNotes = document.getElementById('btnPresentNotes');
+    const btnFs = document.getElementById('btnPresentFullscreen');
+    const btnExit = document.getElementById('btnPresentExit');
+    const btnCloseNotes = document.getElementById('btnClosePresentNotes');
+
+    let isPresenting = false;
+    let presentIdx = 0;
+    let returnSlideIdx = 0;
+    let returnZoom = 1;
+    let presentCache = new Map();
+    let renderToken = 0;
+
+    async function captureSlideFrame(idx) {
+      if (presentCache.has(idx)) return presentCache.get(idx);
+      if (idx !== activeIdx) {
+        await loadSlideIntoCanvas(idx);
+      }
+      canvas.discardActiveObject();
+      canvas.setZoom(1);
+      canvas.setDimensions({ width: W, height: H });
+      reflowAllTextObjects();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const dataUrl = canvas.toDataURL({ format: 'png', multiplier: 1.5 });
+      presentCache.set(idx, dataUrl);
+      return dataUrl;
+    }
+
+    async function showPresentSlide(idx) {
+      if (!isPresenting || !slides.length) return;
+      const clamped = Math.max(0, Math.min(slides.length - 1, idx));
+      presentIdx = clamped;
+      const myToken = ++renderToken;
+      const s = slides[presentIdx] || {};
+
+      if (counterEl) counterEl.textContent = `${presentIdx + 1} / ${slides.length}`;
+      if (titleEl) titleEl.textContent = s.title || `Lâmina ${presentIdx + 1}`;
+      if (btnPrev) btnPrev.disabled = presentIdx <= 0;
+      if (btnNext) btnNext.disabled = presentIdx >= slides.length - 1;
+
+      const noteTxt = String(s.notes || '').trim();
+      if (notesBody) {
+        notesBody.textContent = noteTxt || 'Sem notas do apresentador para esta lâmina.';
+        notesBody.classList.toggle('empty', !noteTxt);
+      }
+      btnNotes?.classList.toggle('has-notes', Boolean(noteTxt));
+
+      if (presentCache.has(presentIdx)) {
+        if (slideImg) slideImg.src = presentCache.get(presentIdx);
+        loadingEl?.classList.remove('visible');
+        return;
+      }
+
+      loadingEl?.classList.add('visible');
+      try {
+        const frame = await captureSlideFrame(presentIdx);
+        if (!isPresenting || myToken !== renderToken) return;
+        if (slideImg) slideImg.src = frame;
+      } finally {
+        if (myToken === renderToken) loadingEl?.classList.remove('visible');
+      }
+    }
+
+    async function openPresentation() {
+      if (!overlay || !slides.length || isPresenting) return;
+      snapshotCurrentSlide();
+      returnSlideIdx = activeIdx;
+      returnZoom = canvas.getZoom() || 1;
+      presentCache = new Map();
+      isPresenting = true;
+
+      overlay.classList.add('open');
+      overlay.setAttribute('aria-hidden', 'false');
+      await showPresentSlide(returnSlideIdx);
+    }
+
+    async function closePresentation() {
+      if (!isPresenting) return;
+      isPresenting = false;
+      renderToken++;
+      overlay?.classList.remove('open');
+      overlay?.setAttribute('aria-hidden', 'true');
+      notesDrawer?.classList.remove('open');
+      btnNotes?.classList.remove('active');
+
+      if (document.fullscreenElement === overlay) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+
+      await loadSlideIntoCanvas(returnSlideIdx);
+      canvas.setZoom(returnZoom);
+      canvas.setDimensions({ width: Math.round(W * returnZoom), height: Math.round(H * returnZoom) });
+      canvas.renderAll();
+      presentCache.clear();
+    }
+
+    function togglePresentFullscreen() {
+      if (!overlay) return;
+      if (document.fullscreenElement === overlay) {
+        document.exitFullscreen?.().catch(() => {});
+      } else {
+        overlay.requestFullscreen?.().catch(() => {});
+      }
+    }
+
+    function togglePresentNotes() {
+      if (!notesDrawer) return;
+      const next = !notesDrawer.classList.contains('open');
+      notesDrawer.classList.toggle('open', next);
+      btnNotes?.classList.toggle('active', next);
+    }
+
+    document.getElementById('btnPresentMode')?.addEventListener('click', openPresentation);
+    btnPrev?.addEventListener('click', () => showPresentSlide(presentIdx - 1));
+    btnNext?.addEventListener('click', () => showPresentSlide(presentIdx + 1));
+    btnNotes?.addEventListener('click', togglePresentNotes);
+    btnCloseNotes?.addEventListener('click', togglePresentNotes);
+    btnFs?.addEventListener('click', togglePresentFullscreen);
+    btnExit?.addEventListener('click', closePresentation);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'F5' && !isPresenting) {
+        e.preventDefault();
+        openPresentation();
+        return;
+      }
+      if (!isPresenting) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closePresentation();
+      } else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+        e.preventDefault();
+        showPresentSlide(presentIdx + 1);
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        showPresentSlide(presentIdx - 1);
+      } else if (e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        togglePresentNotes();
+      } else if (e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        togglePresentFullscreen();
+      }
+    });
+  })();
+  // === Fase 10: Alinhar & Distribuir Múltiplos, Agrupar/Desagrupar (Ctrl+G) e Fundo em Lote ===
+  (function initPhase10MultiSelectAndBatch() {
+    const scopeHint = document.getElementById('alignScopeHint');
+    const alignBtns = Array.from(document.querySelectorAll('#objAlignBox [data-align-obj]'));
+    const distBtns = Array.from(document.querySelectorAll('#objAlignBox [data-dist-obj]'));
+    const btnGroup = document.getElementById('btnGroupObjs');
+    const btnUngroup = document.getElementById('btnUngroupObjs');
+
+    function syncAlignGroupUi() {
+      const obj = canvas.getActiveObject();
+      const isMulti = Boolean(obj && obj.type === 'activeSelection' && typeof obj.getObjects === 'function');
+      const count = isMulti ? obj.getObjects().length : (obj ? 1 : 0);
+      const isUserGroup = Boolean(obj && obj.type === 'group' && !obj.studioTable);
+
+      alignBtns.forEach((b) => { b.disabled = count < 1; });
+      distBtns.forEach((b) => { b.disabled = count < 3; });
+      if (btnGroup) btnGroup.disabled = count < 2;
+      if (btnUngroup) btnUngroup.disabled = !isUserGroup;
+
+      if (scopeHint) {
+        if (count === 0) scopeHint.textContent = 'Selecione';
+        else if (isMulti) scopeHint.textContent = count + ' selecionados';
+        else if (isUserGroup) scopeHint.textContent = 'Grupo selecionado';
+        else scopeHint.textContent = 'Alinhar à lâmina';
+      }
+    }
+
+    function alignSelection(mode) {
+      const active = canvas.getActiveObject();
+      if (!active) return;
+
+      if (active.type === 'activeSelection' && typeof active.getObjects === 'function') {
+        const objs = active.getObjects().slice();
+        if (objs.length < 2) return;
+        canvas.discardActiveObject();
+
+        const boxes = objs.map((o) => {
+          o.setCoords();
+          return { obj: o, b: o.getBoundingRect(true, true) };
+        });
+        const minL = Math.min(...boxes.map((x) => x.b.left));
+        const maxR = Math.max(...boxes.map((x) => x.b.left + x.b.width));
+        const minT = Math.min(...boxes.map((x) => x.b.top));
+        const maxB = Math.max(...boxes.map((x) => x.b.top + x.b.height));
+        const midX = (minL + maxR) / 2;
+        const midY = (minT + maxB) / 2;
+
+        boxes.forEach(({ obj, b }) => {
+          let dx = 0;
+          let dy = 0;
+          if (mode === 'left') dx = minL - b.left;
+          else if (mode === 'centerH') dx = midX - (b.left + b.width / 2);
+          else if (mode === 'right') dx = maxR - (b.left + b.width);
+          else if (mode === 'top') dy = minT - b.top;
+          else if (mode === 'centerV') dy = midY - (b.top + b.height / 2);
+          else if (mode === 'bottom') dy = maxB - (b.top + b.height);
+
+          if (dx !== 0) obj.set('left', (obj.left || 0) + dx);
+          if (dy !== 0) obj.set('top', (obj.top || 0) + dy);
+          obj.setCoords();
+        });
+
+        const nextSel = new fabric.ActiveSelection(objs, { canvas });
+        canvas.setActiveObject(nextSel);
+        canvas.requestRenderAll();
+        syncInspectorFromActive();
+        syncAlignGroupUi();
+        if (typeof captureHistoryState === 'function') captureHistoryState();
+        setStatus('Elementos alinhados.');
+        return;
+      }
+
+      // Alinhamento de 1 objeto em relação à lâmina (1280 x 720)
+      active.setCoords();
+      const b = active.getBoundingRect(true, true);
+      let dx = 0;
+      let dy = 0;
+      if (mode === 'left') dx = 0 - b.left;
+      else if (mode === 'centerH') dx = (W / 2) - (b.left + b.width / 2);
+      else if (mode === 'right') dx = W - (b.left + b.width);
+      else if (mode === 'top') dy = 0 - b.top;
+      else if (mode === 'centerV') dy = (H / 2) - (b.top + b.height / 2);
+      else if (mode === 'bottom') dy = H - (b.top + b.height);
+
+      if (dx !== 0) active.set('left', (active.left || 0) + dx);
+      if (dy !== 0) active.set('top', (active.top || 0) + dy);
+      active.setCoords();
+      canvas.requestRenderAll();
+      syncInspectorFromActive();
+      if (typeof captureHistoryState === 'function') captureHistoryState();
+      setStatus('Elemento alinhado à lâmina.');
+    }
+
+    function distributeSelection(axis) {
+      const active = canvas.getActiveObject();
+      if (!active || active.type !== 'activeSelection' || typeof active.getObjects !== 'function') return;
+      const objs = active.getObjects().slice();
+      if (objs.length < 3) {
+        setStatus('Selecione 3 ou mais elementos para distribuir.');
+        return;
+      }
+
+      canvas.discardActiveObject();
+      const items = objs.map((o) => {
+        o.setCoords();
+        return { obj: o, b: o.getBoundingRect(true, true) };
+      });
+
+      if (axis === 'h') {
+        items.sort((a, b) => a.b.left - b.b.left);
+        const firstLeft = items[0].b.left;
+        const lastRight = items[items.length - 1].b.left + items[items.length - 1].b.width;
+        const totalObjW = items.reduce((sum, it) => sum + it.b.width, 0);
+        const gap = (lastRight - firstLeft - totalObjW) / (items.length - 1);
+        let cursor = firstLeft + items[0].b.width + gap;
+        for (let i = 1; i < items.length - 1; i++) {
+          const dx = cursor - items[i].b.left;
+          items[i].obj.set('left', (items[i].obj.left || 0) + dx);
+          items[i].obj.setCoords();
+          cursor += items[i].b.width + gap;
+        }
+      } else {
+        items.sort((a, b) => a.b.top - b.b.top);
+        const firstTop = items[0].b.top;
+        const lastBottom = items[items.length - 1].b.top + items[items.length - 1].b.height;
+        const totalObjH = items.reduce((sum, it) => sum + it.b.height, 0);
+        const gap = (lastBottom - firstTop - totalObjH) / (items.length - 1);
+        let cursor = firstTop + items[0].b.height + gap;
+        for (let i = 1; i < items.length - 1; i++) {
+          const dy = cursor - items[i].b.top;
+          items[i].obj.set('top', (items[i].obj.top || 0) + dy);
+          items[i].obj.setCoords();
+          cursor += items[i].b.height + gap;
+        }
+      }
+
+      const nextSel = new fabric.ActiveSelection(objs, { canvas });
+      canvas.setActiveObject(nextSel);
+      canvas.requestRenderAll();
+      syncInspectorFromActive();
+      syncAlignGroupUi();
+      if (typeof captureHistoryState === 'function') captureHistoryState();
+      setStatus(axis === 'h' ? 'Distribuído horizontalmente.' : 'Distribuído verticalmente.');
+    }
+
+    function groupActiveSelection() {
+      const active = canvas.getActiveObject();
+      if (!active || active.type !== 'activeSelection' || typeof active.toGroup !== 'function') {
+        setStatus('Selecione 2 ou mais elementos (Shift+clique) para agrupar.');
+        return;
+      }
+      const grp = active.toGroup();
+      grp.set({ studioGroup: true, objectCaching: false });
+      grp.setCoords();
+      canvas.setActiveObject(grp);
+      canvas.requestRenderAll();
+      syncInspectorFromActive();
+      syncAlignGroupUi();
+      if (typeof captureHistoryState === 'function') captureHistoryState();
+      setStatus('Elementos agrupados (100% editáveis no PowerPoint).');
+    }
+
+    function ungroupActiveSelection() {
+      const active = canvas.getActiveObject();
+      if (!active || active.type !== 'group' || active.studioTable || typeof active.toActiveSelection !== 'function') {
+        setStatus('Selecione um grupo para desagrupar.');
+        return;
+      }
+      const sel = active.toActiveSelection();
+      if (sel && typeof sel.getObjects === 'function') {
+        sel.getObjects().forEach((ch) => {
+          ch.setCoords();
+          if (ch.type === 'image' && ch.studioMask === 'circle' && typeof applyImageMask === 'function') {
+            applyImageMask(ch, 'circle', true);
+          }
+        });
+      }
+      canvas.requestRenderAll();
+      syncInspectorFromActive();
+      syncAlignGroupUi();
+      if (typeof captureHistoryState === 'function') captureHistoryState();
+      setStatus('Grupo desfeito.');
+    }
+
+    alignBtns.forEach((btn) => btn.addEventListener('click', () => alignSelection(btn.dataset.alignObj)));
+    distBtns.forEach((btn) => btn.addEventListener('click', () => distributeSelection(btn.dataset.distObj)));
+    btnGroup?.addEventListener('click', groupActiveSelection);
+    btnUngroup?.addEventListener('click', ungroupActiveSelection);
+
+    // Atalhos Ctrl+G (agrupar) e Ctrl+Shift+G (desagrupar)
+    document.addEventListener('keydown', (e) => {
+      const activeTag = document.activeElement?.tagName || '';
+      const activeObj = canvas.getActiveObject();
+      const isEditingText = Boolean(activeObj && activeObj.isEditing);
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag) || isEditingText) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key || '').toLowerCase() === 'g') {
+        e.preventDefault();
+        if (e.shiftKey) ungroupActiveSelection();
+        else groupActiveSelection();
+      }
+    });
+
+    ['selection:created', 'selection:updated', 'selection:cleared', 'object:modified'].forEach((ev) => {
+      canvas.on(ev, syncAlignGroupUi);
+    });
+    setTimeout(syncAlignGroupUi, 220);
+
+    // === Aplicar Fundo em Lote + Remover Arte de Fundo ===
+    document.getElementById('btnClearBgImg')?.addEventListener('click', () => {
+      if (!slides[activeIdx]) return;
+      slides[activeIdx].background_image = null;
+      canvas.setBackgroundImage(null, () => {
+        canvas.requestRenderAll();
+        renderThumbnails();
+        if (typeof captureHistoryState === 'function') captureHistoryState();
+      });
+      setStatus('Imagem de fundo removida desta lâmina.');
+    });
+
+    function applyCurrentBgToSlides(skipCover) {
+      if (!slides[activeIdx] || !slides.length) return;
+      snapshotCurrentSlide();
+      const bgImg = slides[activeIdx].background_image || null;
+      const bgColor = (typeof canvas.backgroundColor === 'string' && canvas.backgroundColor) ? canvas.backgroundColor : '#1e1b4b';
+      const dirtyIndices = [];
+
+      slides.forEach((s, idx) => {
+        if (skipCover && idx === 0) return;
+        s.background_image = bgImg;
+        if (s.canvas_json && typeof s.canvas_json === 'object') {
+          s.canvas_json.background = bgColor;
+          delete s.canvas_json.backgroundImage;
+        }
+        dirtyIndices.push(idx);
+      });
+
+      if (dirtyIndices.length === 0) {
+        setStatus('Nenhuma lâmina interna encontrada para aplicar o fundo.');
+        return;
+      }
+
+      window.dispatchEvent(new CustomEvent('studio:batch-slides-dirty', { detail: { indices: dirtyIndices } }));
+      renderThumbnails();
+      setStatus(`Fundo aplicado em ${dirtyIndices.length} lâmina(s)${skipCover ? ' (capa preservada)' : ''}.`);
+    }
+
+    document.getElementById('btnApplyBgAll')?.addEventListener('click', () => applyCurrentBgToSlides(false));
+    document.getElementById('btnApplyBgInner')?.addEventListener('click', () => applyCurrentBgToSlides(true));
+  })();
+  // === Fase 11: Galeria de Logos das Emissoras & Gerador de QR Code Clicável ===
+  (function initPhase11LogosAndQr() {
+    const vehicles = Array.isArray(window.STUDIO_CONFIG?.vehicles) ? window.STUDIO_CONFIG.vehicles : [];
+    const logosPopover = document.getElementById('logosPopover');
+    const logosGrid = document.getElementById('vehicleLogosGrid');
+    const bgsSection = document.getElementById('vehicleBgsSection');
+    const bgsList = document.getElementById('vehicleBgsList');
+
+    // 1. Popular Galeria de Logos e Fundos das Emissoras
+    if (logosGrid) {
+      const withLogo = vehicles.filter((v) => v.logo_path);
+      if (withLogo.length === 0) {
+        logosGrid.innerHTML = '<div style="grid-column:1/-1;font-size:11.5px;color:var(--muted);padding:6px 0;">Nenhum logo cadastrado nos veículos.</div>';
+      } else {
+        logosGrid.innerHTML = '';
+        withLogo.forEach((v) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'logo-asset-card';
+          btn.title = 'Inserir logo: ' + v.name;
+          btn.innerHTML = `<div class="logo-asset-thumb"><img src="${storageUrl(v.logo_path)}" alt="${v.name}" /></div><span>${v.name}</span>`;
+          btn.addEventListener('click', () => {
+            logosPopover?.classList.remove('open');
+            fabric.Image.fromURL(storageUrl(v.logo_path), (img) => {
+              if (!img) {
+                setStatus('Não foi possível carregar o logo de ' + v.name);
+                return;
+              }
+              const maxW = 240;
+              const maxH = 140;
+              const sc = Math.min(maxW / (img.width || maxW), maxH / (img.height || maxH), 1);
+              img.set({
+                left: Math.round((W - (img.width || maxW) * sc) / 2),
+                top: 48,
+                scaleX: sc,
+                scaleY: sc,
+              });
+              canvas.add(img);
+              canvas.setActiveObject(img);
+              canvas.requestRenderAll();
+              syncInspectorFromActive();
+              if (typeof captureHistoryState === 'function') captureHistoryState();
+              setStatus('Logo inserido: ' + v.name);
+            }, { crossOrigin: 'anonymous' });
+          });
+          logosGrid.appendChild(btn);
+        });
+      }
+    }
+
+    if (bgsList && bgsSection) {
+      const bgItems = [];
+      vehicles.forEach((v) => {
+        if (v.pptx_cover_image_path) bgItems.push({ label: v.name + ' (Capa)', path: v.pptx_cover_image_path });
+        if (v.pptx_bg_image_path) bgItems.push({ label: v.name + ' (Fundo)', path: v.pptx_bg_image_path });
+      });
+      if (bgItems.length > 0) {
+        bgsSection.style.display = '';
+        bgsList.innerHTML = '';
+        bgItems.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'logo-bg-item';
+          btn.title = 'Aplicar como fundo da lâmina atual';
+          btn.innerHTML = `<img src="${storageUrl(item.path)}" alt="${item.label}" /><span>${item.label}</span>`;
+          btn.addEventListener('click', () => {
+            logosPopover?.classList.remove('open');
+            if (!slides[activeIdx]) return;
+            slides[activeIdx].background_image = item.path;
+            applyBackgroundImageToCanvas(item.path);
+            renderThumbnails();
+            window.dispatchEvent(new CustomEvent('studio:batch-slides-dirty', { detail: { indices: [activeIdx] } }));
+            setStatus('Fundo aplicado: ' + item.label);
+          });
+          bgsList.appendChild(btn);
+        });
+      }
+    }
+
+    document.getElementById('tbLogosToggle')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      document.getElementById('shapePopover')?.classList.remove('open');
+      document.getElementById('tablePopover')?.classList.remove('open');
+      logosPopover?.classList.toggle('open');
+    });
+    document.addEventListener('click', (e) => {
+      if (logosPopover && !logosPopover.contains(e.target) && !e.target.closest('#tbLogosWrap')) {
+        logosPopover.classList.remove('open');
+      }
+    });
+
+    // 2. Gerador de QR Code Clicável (ISO/IEC 18004 local)
+    const qrModal = document.getElementById('qrGeneratorModal');
+    const qrPreviewCanvas = document.getElementById('qrPreviewCanvas');
+    const qrResolvedHint = document.getElementById('qrResolvedUrlHint');
+    const qrUrlInput = document.getElementById('qrUrlInput');
+    const qrWaPhone = document.getElementById('qrWaPhone');
+    const qrWaMsg = document.getElementById('qrWaMsg');
+    const qrMailTo = document.getElementById('qrMailTo');
+    const qrMailSubj = document.getElementById('qrMailSubj');
+    const qrFgColor = document.getElementById('qrFgColor');
+    const qrBgColor = document.getElementById('qrBgColor');
+    const qrTransparentBg = document.getElementById('qrTransparentBg');
+    const qrCaptionInput = document.getElementById('qrCaptionInput');
+    const qrCaptionColor = document.getElementById('qrCaptionColor');
+    const btnInsertQr = document.getElementById('btnInsertQrCode');
+
+    let qrMode = 'url';
+
+    function resolveQrPayload() {
+      if (qrMode === 'whatsapp') {
+        let digits = String(qrWaPhone?.value || '').replace(/\D+/g, '');
+        if (!digits) return '';
+        if (digits.length === 10 || digits.length === 11) digits = '55' + digits;
+        const msg = String(qrWaMsg?.value || '').trim();
+        return 'https://wa.me/' + digits + (msg ? ('?text=' + encodeURIComponent(msg)) : '');
+      }
+      if (qrMode === 'email') {
+        const mail = String(qrMailTo?.value || '').trim();
+        if (!mail) return '';
+        const subj = String(qrMailSubj?.value || '').trim();
+        return 'mailto:' + mail + (subj ? ('?subject=' + encodeURIComponent(subj)) : '');
+      }
+      return normalizeStudioLinkUrl(qrUrlInput?.value || '');
+    }
+
+    function encodeUtf8BytesForQr(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return bin;
+    }
+
+    function drawQrToCanvas(targetCanvas, payload, sizePx) {
+      const ctx = targetCanvas.getContext('2d');
+      if (!ctx) return false;
+      targetCanvas.width = sizePx;
+      targetCanvas.height = sizePx;
+      ctx.clearRect(0, 0, sizePx, sizePx);
+
+      if (!payload || typeof window.qrcode !== 'function') {
+        return false;
+      }
+
+      const fg = qrFgColor?.value || '#0f172a';
+      const bg = qrBgColor?.value || '#ffffff';
+      const transparent = Boolean(qrTransparentBg?.checked);
+
+      const qr = window.qrcode(0, 'M');
+      qr.addData(encodeUtf8BytesForQr(payload), 'Byte');
+      qr.make();
+
+      const count = qr.getModuleCount();
+      const quiet = 3;
+      const totalModules = count + quiet * 2;
+      const cell = Math.floor(sizePx / totalModules);
+      const actualSize = cell * totalModules;
+      const offset = Math.floor((sizePx - actualSize) / 2);
+
+      if (!transparent) {
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, sizePx, sizePx);
+      }
+
+      ctx.fillStyle = fg;
+      for (let r = 0; r < count; r++) {
+        for (let c = 0; c < count; c++) {
+          if (qr.isDark(r, c)) {
+            ctx.fillRect(offset + (c + quiet) * cell, offset + (r + quiet) * cell, cell, cell);
+          }
+        }
+      }
+      return true;
+    }
+
+    function refreshQrPreview() {
+      const url = resolveQrPayload();
+      const ok = qrPreviewCanvas ? drawQrToCanvas(qrPreviewCanvas, url || 'https://beta.hzzq.com.br', 220) : false;
+      if (qrResolvedHint) {
+        qrResolvedHint.textContent = url || 'Digite um endereço, WhatsApp ou e-mail';
+      }
+      if (btnInsertQr) btnInsertQr.disabled = !url || !ok;
+    }
+
+    function switchQrMode(mode) {
+      qrMode = mode;
+      document.querySelectorAll('#qrModeTabs [data-qr-mode]').forEach((t) => {
+        t.classList.toggle('active', t.dataset.qrMode === mode);
+      });
+      const panes = { url: 'qrPaneUrl', whatsapp: 'qrPaneWhatsapp', email: 'qrPaneEmail' };
+      Object.entries(panes).forEach(([k, id]) => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = k === mode ? 'flex' : 'none';
+      });
+      refreshQrPreview();
+    }
+
+    const QR_PRESETS = {
+      classic: { fg: '#0f172a', bg: '#ffffff', transp: false, cap: '#ffffff' },
+      white:   { fg: '#ffffff', bg: '#0f172a', transp: true,  cap: '#ffffff' },
+      pampa:   { fg: '#5b117a', bg: '#ffffff', transp: false, cap: '#ffffff' },
+      magenta: { fg: '#ec1e79', bg: '#ffffff', transp: false, cap: '#ffffff' },
+    };
+
+    document.querySelectorAll('#qrModeTabs [data-qr-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => switchQrMode(btn.dataset.qrMode));
+    });
+
+    document.querySelectorAll('#qrStylePresets [data-qr-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const p = QR_PRESETS[btn.dataset.qrPreset];
+        if (!p) return;
+        document.querySelectorAll('#qrStylePresets [data-qr-preset]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        if (qrFgColor) qrFgColor.value = p.fg;
+        if (qrBgColor) qrBgColor.value = p.bg;
+        if (qrTransparentBg) qrTransparentBg.checked = p.transp;
+        if (qrCaptionColor) qrCaptionColor.value = p.cap;
+        refreshQrPreview();
+      });
+    });
+
+    [qrUrlInput, qrWaPhone, qrWaMsg, qrMailTo, qrMailSubj, qrFgColor, qrBgColor, qrTransparentBg].forEach((el) => {
+      el?.addEventListener('input', refreshQrPreview);
+      el?.addEventListener('change', refreshQrPreview);
+    });
+
+    function openQrModal() {
+      logosPopover?.classList.remove('open');
+      document.getElementById('shapePopover')?.classList.remove('open');
+      document.getElementById('tablePopover')?.classList.remove('open');
+      qrModal?.classList.add('open');
+      refreshQrPreview();
+      setTimeout(() => {
+        if (qrMode === 'url') qrUrlInput?.focus();
+        else if (qrMode === 'whatsapp') qrWaPhone?.focus();
+        else qrMailTo?.focus();
+      }, 40);
+    }
+
+    function closeQrModal() {
+      qrModal?.classList.remove('open');
+    }
+
+    document.getElementById('tbQrCode')?.addEventListener('click', openQrModal);
+    document.getElementById('btnCloseQrModal')?.addEventListener('click', closeQrModal);
+    document.getElementById('btnCancelQrModal')?.addEventListener('click', closeQrModal);
+    qrModal?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeQrModal();
+    });
+
+    btnInsertQr?.addEventListener('click', async () => {
+      const payload = resolveQrPayload();
+      if (!payload) return;
+      try {
+        btnInsertQr.disabled = true;
+        setStatus('Gerando QR Code em alta definição...');
+
+        const off = document.createElement('canvas');
+        if (!drawQrToCanvas(off, payload, 600)) {
+          throw new Error('Falha ao codificar QR Code.');
+        }
+
+        const blob = await new Promise((resolve, reject) => {
+          off.toBlob((b) => (b ? resolve(b) : reject(new Error('Falha ao gerar PNG do QR Code.'))), 'image/png');
+        });
+        const file = new File([blob], `studio-qr-${Date.now()}.png`, { type: 'image/png' });
+        const uploadedPath = await uploadFileToStorage(file);
+
+        const caption = String(qrCaptionInput?.value || '').trim();
+        const capColor = qrCaptionColor?.value || '#ffffff';
+
+        await new Promise((resolve) => {
+          fabric.Image.fromURL(storageUrl(uploadedPath), (img) => {
+            if (!img) {
+              resolve();
+              return;
+            }
+            const targetSize = 200;
+            const sc = targetSize / (img.width || targetSize);
+            const leftPos = Math.round((W - targetSize) / 2);
+            const topPos = Math.round((H - targetSize) / 2);
+
+            img.set({
+              left: leftPos,
+              top: topPos,
+              scaleX: sc,
+              scaleY: sc,
+              studioLink: payload,
+            });
+
+            if (caption) {
+              const capTb = new fabric.Textbox(caption, {
+                left: leftPos - 20,
+                top: topPos + targetSize + 10,
+                width: targetSize + 40,
+                fontFamily: 'Montserrat',
+                fontSize: 16,
+                fontWeight: '700',
+                fill: capColor,
+                textAlign: 'center',
+                studioLink: payload,
+                splitByGrapheme: false,
+                objectCaching: false,
+              });
+              const grp = new fabric.Group([img, capTb], {
+                studioGroup: true,
+                studioLink: payload,
+                objectCaching: false,
+              });
+              canvas.add(grp);
+              canvas.setActiveObject(grp);
+            } else {
+              canvas.add(img);
+              canvas.setActiveObject(img);
+            }
+
+            canvas.requestRenderAll();
+            syncInspectorFromActive();
+            if (typeof captureHistoryState === 'function') captureHistoryState();
+            setStatus('QR Code clicável inserido na lâmina.');
+            resolve();
+          }, { crossOrigin: 'anonymous' });
+        });
+
+        closeQrModal();
+      } catch (err) {
+        setStatus('Erro ao gerar QR Code: ' + (err?.message || err));
+      } finally {
+        btnInsertQr.disabled = false;
+      }
+    });
+  })();
+  // === Fase 12: Importador de PowerPoint (.pptx) — Apenas no Cadastro de Planos Prontos ===
+  (function initPhase12PptxImport() {
+    const isProposalMode = new URLSearchParams(window.location.search).get('mode') === 'proposal';
+    const openBtn = document.getElementById('btnOpenImportPptx');
+    if (isProposalMode) {
+      if (openBtn) openBtn.style.display = 'none';
+      return;
+    }
+
+    const importUrl = window.STUDIO_CONFIG?.importPptxUrl;
+    const modal = document.getElementById('importPptxModal');
+    const fileInput = document.getElementById('importPptxFileInput');
+    const dropzone = document.getElementById('importPptxDropzone');
+    const fileNameEl = document.getElementById('importPptxFileName');
+    const statusEl = document.getElementById('importPptxStatus');
+    const btnConfirm = document.getElementById('btnConfirmImportPptx');
+
+    let selectedFile = null;
+
+    function setModalStatus(msg, isErr) {
+      if (!statusEl) return;
+      statusEl.textContent = msg || '';
+      statusEl.classList.toggle('err', Boolean(isErr));
+    }
+
+    function selectPptxFile(file) {
+      if (!file) return;
+      if (!/\.pptx$/i.test(file.name)) {
+        setModalStatus('Selecione um arquivo válido com extensão .pptx.', true);
+        selectedFile = null;
+        if (btnConfirm) btnConfirm.disabled = true;
+        return;
+      }
+      selectedFile = file;
+      if (fileNameEl) {
+        const mb = (file.size / (1024 * 1024)).toFixed(2);
+        fileNameEl.textContent = `${file.name} (${mb} MB)`;
+      }
+      setModalStatus('Pronto para converter em lâminas editáveis.', false);
+      if (btnConfirm) btnConfirm.disabled = false;
+    }
+
+    function openImportModal() {
+      selectedFile = null;
+      if (fileInput) fileInput.value = '';
+      if (fileNameEl) fileNameEl.textContent = 'Clique ou arraste um arquivo .pptx aqui';
+      setModalStatus('', false);
+      if (btnConfirm) btnConfirm.disabled = true;
+      modal?.classList.add('open');
+    }
+
+    function closeImportModal() {
+      modal?.classList.remove('open');
+    }
+
+    openBtn?.addEventListener('click', openImportModal);
+    document.getElementById('btnCloseImportPptx')?.addEventListener('click', closeImportModal);
+    document.getElementById('btnCancelImportPptx')?.addEventListener('click', closeImportModal);
+    modal?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeImportModal();
+    });
+
+    fileInput?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (f) selectPptxFile(f);
+    });
+
+    dropzone?.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzone.classList.add('dragover');
+    });
+    dropzone?.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone?.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      const f = e.dataTransfer?.files?.[0];
+      if (f) selectPptxFile(f);
+    });
+
+    btnConfirm?.addEventListener('click', async () => {
+      if (!selectedFile || !importUrl) return;
+      try {
+        btnConfirm.disabled = true;
+        setModalStatus('Convertendo slides, imagens, textos e formas do PowerPoint...', false);
+        setStatus('Importando arquivo .pptx...');
+
+        const fd = new FormData();
+        fd.append('pptx_file', selectedFile);
+        if (currentProduct?.vehicle_id) {
+          fd.append('vehicle_id', String(currentProduct.vehicle_id));
+        }
+
+        const res = await fetch(importUrl, {
+          method: 'POST',
+          headers: {
+            'X-CSRF-TOKEN': CSRF,
+            'Accept': 'application/json',
+          },
+          body: fd,
+        });
+
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !Array.isArray(payload.slides) || payload.slides.length === 0) {
+          throw new Error(payload.message || 'Não foi possível importar lâminas deste .pptx.');
+        }
+
+        const mode = document.querySelector('input[name="importPptxMode"]:checked')?.value || 'append';
+        snapshotCurrentSlide();
+
+        const incoming = payload.slides;
+        let firstImportedIdx = 0;
+
+        if (mode === 'replace') {
+          slides = incoming;
+          firstImportedIdx = 0;
+        } else {
+          const onlyBlank = slides.length === 1
+            && !slides[0].background_image
+            && (!slides[0].canvas_json?.objects || slides[0].canvas_json.objects.length === 0);
+          if (onlyBlank) {
+            slides = incoming;
+            firstImportedIdx = 0;
+          } else {
+            firstImportedIdx = slides.length;
+            slides = slides.concat(incoming);
+          }
+        }
+
+        renderThumbnails();
+        await loadSlideIntoCanvas(firstImportedIdx);
+        renderThumbnails();
+
+        const totalObjs = incoming.reduce((acc, s) => acc + (s.canvas_json?.objects?.length || 0), 0);
+        setStatus(`PPTX importado: ${incoming.length} lâmina(s) e ${totalObjs} elemento(s) editáveis.`);
+        closeImportModal();
+      } catch (err) {
+        setModalStatus(err?.message || 'Erro ao importar .pptx.', true);
+        setStatus('Erro na importação do PPTX.');
+      } finally {
+        if (btnConfirm) btnConfirm.disabled = !selectedFile;
       }
     });
   })();
