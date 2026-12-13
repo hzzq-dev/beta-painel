@@ -1242,20 +1242,24 @@ class PlanPptxExporterService
 
         $originX = strtolower((string) ($obj['originX'] ?? 'left'));
         $originY = strtolower((string) ($obj['originY'] ?? 'top'));
+        $angle = (float) ($obj['angle'] ?? 0.0);
 
-        if ($originX === 'center') {
-            $left -= $w / 2;
-        } elseif ($originX === 'right') {
-            $left -= $w;
+        // Vetor do ponto de origem do Fabric.js até o centro geométrico da caixa
+        $dx = $originX === 'center' ? 0.0 : ($originX === 'right' ? -$w / 2.0 : $w / 2.0);
+        $dy = $originY === 'center' ? 0.0 : ($originY === 'bottom' ? -$h / 2.0 : $h / 2.0);
+
+        if (abs($angle) > 0.05 && ($dx !== 0.0 || $dy !== 0.0)) {
+            $rad = deg2rad($angle);
+            $cos = cos($rad);
+            $sin = sin($rad);
+            $cx = $left + ($dx * $cos - $dy * $sin);
+            $cy = $top + ($dx * $sin + $dy * $cos);
+        } else {
+            $cx = $left + $dx;
+            $cy = $top + $dy;
         }
 
-        if ($originY === 'center') {
-            $top -= $h / 2;
-        } elseif ($originY === 'bottom') {
-            $top -= $h;
-        }
-
-        return [$left, $top, $w, $h];
+        return [$cx - ($w / 2.0), $cy - ($h / 2.0), $w, $h];
     }
 
     private function renderStudioImageObject(Slide $slide, array $obj, float $scale): void

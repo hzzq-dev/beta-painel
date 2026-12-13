@@ -1196,15 +1196,30 @@ class PlanPptxImporterService
             }
         }
 
+        $tbH = round(max($estTextH, 24.0), 2);
+        $tbAngle = (float) ($box['angle'] ?? 0.0);
+        $tbCenter = abs($tbAngle) > 0.05;
+        $tbFinalLeft = $tbLeft;
+        $tbFinalTop = round($tbTop, 2);
+        if ($tbCenter) {
+            $boxCx = (float) $box['left'] + ((float) $box['width'] / 2.0);
+            $boxCy = (float) $box['top'] + ((float) $box['height'] / 2.0);
+            $relX = ($tbLeft + ($tbW / 2.0)) - $boxCx;
+            $relY = ($tbTop + ($tbH / 2.0)) - $boxCy;
+            $rad = deg2rad($tbAngle);
+            $tbFinalLeft = round($boxCx + ($relX * cos($rad) - $relY * sin($rad)), 2);
+            $tbFinalTop = round($boxCy + ($relX * sin($rad) + $relY * cos($rad)), 2);
+        }
+
         $tb = [
             'type' => 'textbox',
             'version' => '5.3.0',
-            'originX' => 'left',
-            'originY' => 'top',
-            'left' => $tbLeft,
-            'top' => round($tbTop, 2),
+            'originX' => $tbCenter ? 'center' : 'left',
+            'originY' => $tbCenter ? 'center' : 'top',
+            'left' => $tbFinalLeft,
+            'top' => $tbFinalTop,
             'width' => $tbW,
-            'height' => round(max($estTextH, 24.0), 2),
+            'height' => $tbH,
             'scaleX' => 1,
             'scaleY' => 1,
             'angle' => $box['angle'],

@@ -114,7 +114,7 @@
     const prevZoom = canvas.getZoom();
     canvas.setZoom(1);
     canvas.setDimensions({ width: W, height: H });
-    s.canvas_json = canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'studioLink', 'studioMask', 'studioShape', 'studioGroup', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']);
+    s.canvas_json = canvas.toJSON(['selectable', 'evented', 'editable', 'originX', 'originY', 'cropX', 'cropY', 'studioTable', 'studioLink', 'studioMask', 'studioShape', 'studioGroup', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']);
     canvas.setZoom(prevZoom);
     canvas.setDimensions({ width: Math.round(W * prevZoom), height: Math.round(H * prevZoom) });
     } catch (_) {}
@@ -383,7 +383,7 @@
                   textBackgroundColor: o.textBackgroundColor || '',
                   textAlign: o.textAlign || 'left',
                   charSpacing: o.charSpacing || 0,
-                  lineHeight: o.lineHeight || 1.04,
+                  lineHeight: o.lineHeight || 1.16,
                   angle: o.angle || 0,
                   flipX: Boolean(o.flipX),
                   flipY: Boolean(o.flipY),
@@ -1656,7 +1656,7 @@
     canvas.setZoom(1);
     canvas.setDimensions({ width: W, height: H });
     const snap = {
-      canvas_json: canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'studioLink', 'studioMask', 'studioShape', 'studioGroup', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']),
+      canvas_json: canvas.toJSON(['selectable', 'evented', 'editable', 'originX', 'originY', 'cropX', 'cropY', 'studioTable', 'studioLink', 'studioMask', 'studioShape', 'studioGroup', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']),
       backgroundColor: canvas.backgroundColor || '#1e1b4b',
       background_image: slides[activeIdx].background_image || null,
     };
@@ -1876,7 +1876,7 @@ if (target.type === 'textbox') {
           notes: slides[i].notes || '',
           layout: 'canvas_16_9',
           background_image: slides[i].background_image || null,
-          canvas_json: canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'studioLink', 'studioMask', 'studioShape', 'studioGroup', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']),
+          canvas_json: canvas.toJSON(['selectable', 'evented', 'editable', 'originX', 'originY', 'cropX', 'cropY', 'studioTable', 'studioLink', 'studioMask', 'studioShape', 'studioGroup', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']),
           image_data_url: dataUrl,
         });
       }
@@ -1990,7 +1990,8 @@ if (target.type === 'textbox') {
               || proposalDirtyKeys.has(key)
               || !s.preview_image
               || (s.title || '') !== init.title
-              || (s.background_image || '') !== init.bg;
+              || (s.background_image || '') !== init.bg
+              || jsonStr !== init.jsonStr;
             if (changed) indicesToRender.push(idx);
           });
 
@@ -2031,7 +2032,7 @@ if (target.type === 'textbox') {
             slides[i].preview_image = uploadedPath;
             slides[i].photos = [uploadedPath];
             slides[i].layout = 'canvas_16_9';
-            slides[i].canvas_json = canvas.toJSON(['selectable', 'evented', 'editable', 'studioTable', 'studioLink', 'studioMask', 'studioShape', 'studioGroup', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']);
+            slides[i].canvas_json = canvas.toJSON(['selectable', 'evented', 'editable', 'originX', 'originY', 'cropX', 'cropY', 'studioTable', 'studioLink', 'studioMask', 'studioShape', 'studioGroup', 'lockMovementX', 'lockMovementY', 'lockScalingX', 'lockScalingY', 'lockRotation', 'hasControls']);
             slides[i].custom_edited = true;
           }
 
