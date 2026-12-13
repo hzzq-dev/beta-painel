@@ -799,17 +799,20 @@ class PlanPptxImporterService
         $prst = ($prstEl instanceof DOMElement) ? $prstEl->getAttribute('prst') : 'rect';
 
         $isLine = $spEl->localName === 'cxnSp' || in_array($prst, ['line', 'straightConnector1'], true);
+        $shpAngle = (float) ($box['angle'] ?? 0.0);
+        $shpCenter = abs($shpAngle) > 0.05;
         if ($isLine && $strokeColor !== null) {
             $hLine = max(2.0, $strokeWidth > 0 ? $strokeWidth : 3.0);
+            $wLine = max($box['width'], $hLine);
             $rectObj = [
                 'type' => 'rect',
                 'version' => '5.3.0',
-                'originX' => 'left',
-                'originY' => 'top',
-                'left' => $box['left'],
-                'top' => $box['top'],
-                'width' => max($box['width'], $hLine),
-                'height' => max($box['height'], $hLine),
+                'originX' => $shpCenter ? 'center' : 'left',
+                'originY' => $shpCenter ? 'center' : 'top',
+                'left' => $shpCenter ? round((float) $box['left'] + ($wLine / 2.0), 2) : $box['left'],
+                'top' => $shpCenter ? round((float) $box['top'] + ($hLine / 2.0), 2) : $box['top'],
+                'width' => $wLine,
+                'height' => $hLine,
                 'scaleX' => 1,
                 'scaleY' => 1,
                 'angle' => $box['angle'],
