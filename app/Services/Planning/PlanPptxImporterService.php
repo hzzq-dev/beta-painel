@@ -1829,23 +1829,34 @@ class PlanPptxImporterService
 
     private function normalizeStudioFont(string $font): string
     {
-        $clean = trim($font);
+        $clean = preg_replace('/["\',<>;\x00-\x1F\x7F]+/u', '', $font) ?? '';
+        $clean = trim(preg_replace('/\s+/u', ' ', $clean) ?? '');
         if ($clean === '') {
             return 'Montserrat';
         }
+        if (mb_strlen($clean) > 60) {
+            $clean = trim(mb_substr($clean, 0, 60));
+        }
+
         $lower = strtolower($clean);
         return match (true) {
+            str_contains($lower, 'calibri') => 'Calibri, Carlito, sans-serif',
+            str_contains($lower, 'arial') || str_contains($lower, 'helvetica') => 'Arial, Arimo, sans-serif',
+            str_contains($lower, 'times') => '"Times New Roman", Tinos, serif',
             str_contains($lower, 'montserrat') => 'Montserrat',
+            str_contains($lower, 'roboto condensed') => 'Roboto Condensed',
             str_contains($lower, 'poppins') => 'Poppins',
-            str_contains($lower, 'inter') => 'Inter',
+            preg_match('/\binter\b/', $lower) === 1 => 'Inter',
             str_contains($lower, 'roboto') => 'Roboto',
             str_contains($lower, 'open sans') => 'Open Sans',
-            str_contains($lower, 'lato') => 'Lato',
+            preg_match('/\blato\b/', $lower) === 1 => 'Lato',
             str_contains($lower, 'oswald') => 'Oswald',
             str_contains($lower, 'playfair') => 'Playfair Display',
-            str_contains($lower, 'arial') || str_contains($lower, 'helvetica') => 'Arial',
-            str_contains($lower, 'georgia') || str_contains($lower, 'times') => 'Georgia',
-            default => 'Montserrat',
+            str_contains($lower, 'carlito') => 'Carlito',
+            str_contains($lower, 'arimo') => 'Arimo',
+            str_contains($lower, 'tinos') => 'Tinos',
+            str_contains($lower, 'georgia') => 'Georgia',
+            default => '"' . $clean . '", Arial, sans-serif',
         };
     }
 

@@ -6,7 +6,7 @@
   <meta name="csrf-token" content="{{ csrf_token() }}" />
   <title>Estúdio Visual 16:9 — Rede Pampa</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@400;500;600;700;800&family=Roboto+Condensed:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;500;600;700&family=Carlito:wght@400;700&family=Inter:wght@400;500;600;700;800&family=Lato:wght@400;700&family=Montserrat:wght@400;500;600;700;800&family=Open+Sans:wght@400;500;600;700;800&family=Oswald:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Roboto:wght@400;500;700&family=Roboto+Condensed:wght@400;500;700&family=Tinos:wght@400;700&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
   <link rel="stylesheet" href="{{ asset('css/plan-studio.css') }}?v={{ filemtime(public_path('css/plan-studio.css')) }}" />
 </head>
@@ -335,7 +335,15 @@
                   <option value="Montserrat">Montserrat</option>
                   <option value="Roboto Condensed">Roboto Condensed</option>
                   <option value="Inter">Inter</option>
-                  <option value="Arial">Arial</option>
+                  <option value="Poppins">Poppins</option>
+                  <option value="Lato">Lato</option>
+                  <option value="Oswald">Oswald</option>
+                  <option value="Playfair Display">Playfair Display</option>
+                  <option value="Open Sans">Open Sans</option>
+                  <option value="Roboto">Roboto</option>
+                  <option value="Arial, Arimo, sans-serif">Arial</option>
+                  <option value="Calibri, Carlito, sans-serif">Calibri</option>
+                  <option value="&quot;Times New Roman&quot;, Tinos, serif">Times New Roman</option>
                 </select>
               </label>
               <label class="field-label">
@@ -605,7 +613,15 @@
                   <option value="Montserrat">Montserrat</option>
                   <option value="Roboto Condensed">Roboto Condensed</option>
                   <option value="Inter">Inter</option>
-                  <option value="Arial">Arial</option>
+                  <option value="Poppins">Poppins</option>
+                  <option value="Lato">Lato</option>
+                  <option value="Oswald">Oswald</option>
+                  <option value="Playfair Display">Playfair Display</option>
+                  <option value="Open Sans">Open Sans</option>
+                  <option value="Roboto">Roboto</option>
+                  <option value="Arial, Arimo, sans-serif">Arial</option>
+                  <option value="Calibri, Carlito, sans-serif">Calibri</option>
+                  <option value="&quot;Times New Roman&quot;, Tinos, serif">Times New Roman</option>
                 </select>
               </label>
               <label class="field-label">

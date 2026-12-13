@@ -120,6 +120,38 @@
     } catch (_) {}
   }
 
+  function syncFontFamilySelect(selectEl, rawFont) {
+    if (!selectEl) return;
+    Array.from(selectEl.querySelectorAll('option[data-temp-font="1"]')).forEach((el) => el.remove());
+    const val = String(rawFont || '').trim();
+    if (!val) return;
+
+    const opts = Array.from(selectEl.options);
+    const exact = opts.find((o) => o.value === val);
+    if (exact) {
+      selectEl.value = exact.value;
+      return;
+    }
+
+    const primary = val.split(',')[0].replace(/["']/g, '').trim();
+    if (primary) {
+      const byPrimary = opts.find(
+        (o) => o.value.split(',')[0].replace(/["']/g, '').trim().toLowerCase() === primary.toLowerCase()
+      );
+      if (byPrimary) {
+        selectEl.value = byPrimary.value;
+        return;
+      }
+    }
+
+    const tempOpt = document.createElement('option');
+    tempOpt.value = val;
+    tempOpt.textContent = primary || val;
+    tempOpt.dataset.tempFont = '1';
+    selectEl.appendChild(tempOpt);
+    selectEl.value = val;
+  }
+
   let studioFontsPromise = null;
   function ensureStudioFontsLoaded() {
     if (studioFontsPromise) return studioFontsPromise;
@@ -137,6 +169,24 @@
         '400 17px "Roboto Condensed"',
         '500 17px "Roboto Condensed"',
         '700 17px "Roboto Condensed"',
+        '400 17px Poppins',
+        '700 17px Poppins',
+        '400 17px Lato',
+        '700 17px Lato',
+        '400 17px Oswald',
+        '700 17px Oswald',
+        '400 17px "Playfair Display"',
+        '700 17px "Playfair Display"',
+        '400 17px "Open Sans"',
+        '700 17px "Open Sans"',
+        '400 17px Roboto',
+        '700 17px Roboto',
+        '400 17px Carlito',
+        '700 17px Carlito',
+        '400 17px Arimo',
+        '700 17px Arimo',
+        '400 17px Tinos',
+        '700 17px Tinos',
       ];
       try {
         await Promise.race([
@@ -844,7 +894,7 @@
     }
 
     const eff = isTxt ? getEffectiveTextStyle(obj, range) : obj;
-    if (eff.fontFamily && fontFamily) fontFamily.value = eff.fontFamily;
+    if (eff.fontFamily && fontFamily) syncFontFamilySelect(fontFamily, eff.fontFamily);
     if (eff.fontSize && fontSize) fontSize.value = Math.round(Number(eff.fontSize));
     const hex = normalizeHexColor(eff.fill);
     if (hex && fillColor) fillColor.value = hex;
@@ -3092,7 +3142,7 @@ if (target.type === 'textbox') {
       setVal('tblZebraBg', cfg.zebraBg);
       setVal('tblTextColor', cfg.textColor);
       setVal('tblBorderColor', cfg.borderColor);
-      setVal('tblFontFamily', cfg.fontFamily);
+      syncFontFamilySelect(document.getElementById('tblFontFamily'), cfg.fontFamily);
       setVal('tblFontSize', cfg.fontSize);
       setVal('tblTextAlign', cfg.textAlign);
       const hh = document.getElementById('tblHasHeader');
