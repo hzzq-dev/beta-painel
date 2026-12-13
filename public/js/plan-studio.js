@@ -409,56 +409,27 @@
             loadedObjs.forEach((o) => {
               const isText = o.type === 'i-text' || o.type === 'textbox' || ('editable' in o);
               if (isText) {
-                const objIndex = canvas.getObjects().indexOf(o);
-                const sx = o.scaleX || 1;
-                const sy = o.scaleY || 1;
-                const rawW = (o.width || 420) * sx;
-                const cleanW = Math.max(40, Math.min(W - 24, Math.round(rawW)));
-                const cleanFontSize = (o.type === 'i-text' && Math.abs(sy - 1) > 0.08)
-                  ? Math.max(12, Math.min(120, Math.round((o.fontSize || 28) * sy)))
-                  : (o.fontSize || 28);
-                const normalizedText = String(o.text || '').replace(/(^|\n)(\s*)Ø(\s+)/g, '$1$2➢$3');
-                const tb = new fabric.Textbox(normalizedText, {
-                  originX: o.originX || 'left',
-                  originY: o.originY || 'top',
-                  left: o.left ?? 80,
-                  top: o.top ?? 80,
-                  width: cleanW,
-                  fontFamily: o.fontFamily || 'Montserrat',
-                  fontSize: cleanFontSize,
-                  fontWeight: o.fontWeight || 'normal',
-                  fontStyle: o.fontStyle || 'normal',
-                  fill: o.fill || '#ffffff',
-                  backgroundColor: o.backgroundColor || '',
-                  textBackgroundColor: o.textBackgroundColor || '',
-                  textAlign: o.textAlign || 'left',
-                  charSpacing: o.charSpacing || 0,
-                  lineHeight: o.lineHeight || 1.16,
-                  angle: o.angle || 0,
-                  flipX: Boolean(o.flipX),
-                  flipY: Boolean(o.flipY),
-                  visible: o.visible !== false,
-                  opacity: o.opacity ?? 1,
-                  shadow: o.shadow ? new fabric.Shadow(o.shadow) : null,
-                  styles: o.styles ? JSON.parse(JSON.stringify(o.styles)) : {},
-                  underline: Boolean(o.underline),
-                  linethrough: Boolean(o.linethrough),
-                  studioLink: o.studioLink || '',
-                  lockMovementX: Boolean(o.lockMovementX),
-                  lockMovementY: Boolean(o.lockMovementY),
-                  lockScalingX: Boolean(o.lockScalingX),
-                  lockScalingY: Boolean(o.lockScalingY),
-                  lockRotation: Boolean(o.lockRotation),
-                  hasControls: o.hasControls !== false,
-                  splitByGrapheme: false,
-                  objectCaching: false,
+                const rawText = typeof o.text === 'string' ? o.text : '';
+                if (/(^|\n)(\s*)Ø(\s+)/.test(rawText)) {
+                  o.set('text', rawText.replace(/(^|\n)(\s*)Ø(\s+)/g, '$1$2➢$3'));
+                }
+                const isLocked = Boolean(
+                  o.lockMovementX && o.lockMovementY && o.lockScalingX && o.lockScalingY
+                );
+                o.set({
                   selectable: true,
                   evented: true,
-                  editable: true,
+                  editable: !isLocked,
+                  hasControls: isLocked ? false : (o.hasControls !== false),
+                  objectCaching: false,
+                  splitByGrapheme: false,
                 });
-                tb.setControlsVisibility({ mt: false, mb: false, tl: false, tr: false, bl: false, br: false });
-                canvas.remove(o);
-                canvas.insertAt(tb, objIndex >= 0 ? objIndex : canvas.getObjects().length, false);
+                if (typeof o.setControlsVisibility === 'function') {
+                  o.setControlsVisibility({ mt: false, mb: false, tl: false, tr: false, bl: false, br: false });
+                }
+                if (typeof o.setCoords === 'function') {
+                  o.setCoords();
+                }
               } else {
                 o.set({
   selectable: true,
