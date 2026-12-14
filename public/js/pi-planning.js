@@ -733,14 +733,17 @@
         const slidesToSave = (cur.custom_slides || [])
           .filter((s) => s && s.enabled !== false && !['cover', 'summary', 'observations', 'closing'].includes(s.type))
           .map((s) => ({
-            type: s.type || 'custom',
+            type: s.type || (s.canvas_json ? 'studio_slide' : 'custom'),
             enabled: true,
-            layout: s.layout || 'full_image',
+            layout: s.layout || (s.canvas_json ? 'canvas_16_9' : 'full_image'),
             title: s.title || '',
             subtitle: s.subtitle || '',
             body: s.body || '',
+            notes: String(s.notes || ''),
             photos: Array.isArray(s.photos) ? [...s.photos] : [],
             background_image: s.background_image || (Array.isArray(s.photos) ? s.photos[0] : null) || null,
+            preview_image: s.preview_image || null,
+            canvas_json: s.canvas_json ? JSON.parse(JSON.stringify(s.canvas_json)) : null,
             text_boxes: Array.isArray(s.text_boxes) ? JSON.parse(JSON.stringify(s.text_boxes)) : [],
           }));
 
