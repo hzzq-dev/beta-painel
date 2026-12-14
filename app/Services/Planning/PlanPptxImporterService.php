@@ -204,22 +204,8 @@ class PlanPptxImporterService
         $this->emuPerPxX = $this->slideCx / self::CANVAS_W;
         $this->emuPerPxY = $this->slideCy / self::CANVAS_H;
 
-        $isPhpPresentation = false;
-        $appXml = $zip->getFromName('docProps/app.xml');
-        if (is_string($appXml) && stripos($appXml, 'PhpPresentation') !== false) {
-            $isPhpPresentation = true;
-        }
-        $coreXml = $zip->getFromName('docProps/core.xml');
-        if (! $isPhpPresentation && is_string($coreXml) && stripos($coreXml, 'PhpPresentation') !== false) {
-            $isPhpPresentation = true;
-        }
-
-        if ($isPhpPresentation && abs($this->slideCy - 5143500.0) < 50000.0) {
-            $this->fontScaleFactor = 1.0 / 0.75;
-        } else {
-            $slideHeightPt = $this->slideCy / 12700.0;
-            $this->fontScaleFactor = $slideHeightPt > 0 ? (self::CANVAS_H / $slideHeightPt) : (4.0 / 3.0);
-        }
+        $slideHeightPt = $this->slideCy / 12700.0;
+        $this->fontScaleFactor = $slideHeightPt > 0 ? (self::CANVAS_H / $slideHeightPt) : (4.0 / 3.0);
 
         $themeXml = $zip->getFromName('ppt/theme/theme1.xml');
         if (is_string($themeXml) && $themeXml !== '') {
@@ -1017,6 +1003,7 @@ class PlanPptxImporterService
 
         $lines = [];
         $lineStyles = [];
+        $lineMaxFontSizes = [];
         $firstAlign = null;
         $firstLineHeight = null;
         $baseStyle = null;
@@ -1090,9 +1077,10 @@ class PlanPptxImporterService
 
             $curLine = '';
             $curCharStyles = [];
+            $curLineMaxFs = 0.0;
             $lineIdx = count($lines);
 
-            $appendSegment = function (string $segText, array $rStyle) use (&$curLine, &$curCharStyles, &$baseStyle, &$hasAnyText): void {
+            $appendSegment = function (string $segText, array $rStyle) use (&$curLine, &$curCharStyles, &$curLineMaxFs, &$baseStyle, &$hasAnyText): void {
                 if ($segText === '') {
                     return;
                 }
@@ -1101,6 +1089,10 @@ class PlanPptxImporterService
                 }
                 if ($baseStyle === null) {
                     $baseStyle = $rStyle;
+                }
+                $segFs = (float) ($rStyle['fontSize'] ?? 0.0);
+                if ($segFs > $curLineMaxFs) {
+                    $curLineMaxFs = $segFs;
                 }
                 $chars = preg_split('//u', $segText, -1, PREG_SPLIT_NO_EMPTY) ?: [];
                 $pos = mb_strlen($curLine, 'UTF-8');
@@ -1139,16 +1131,19 @@ class PlanPptxImporterService
                     $appendSegment($txt, $rStyle);
                 } elseif ($child->localName === 'br') {
                     $lines[] = $curLine;
+                    $lineMaxFontSizes[] = $curLineMaxFs;
                     if ($curCharStyles !== []) {
                         $lineStyles[$lineIdx] = $curCharStyles;
                     }
                     $curLine = '';
                     $curCharStyles = [];
+                    $curLineMaxFs = 0.0;
                     $lineIdx = count($lines);
                 }
             }
 
             $lines[] = $curLine;
+            $lineMaxFontSizes[] = $curLineMaxFs;
             if ($curCharStyles !== []) {
                 $lineStyles[$lineIdx] = $curCharStyles;
             }
@@ -1160,6 +1155,7 @@ class PlanPptxImporterService
 
         while (count($lines) > 1 && trim((string) end($lines)) === '') {
             array_pop($lines);
+            array_pop($lineMaxFontSizes);
             unset($lineStyles[count($lines)]);
         }
 
@@ -1176,6 +1172,7 @@ class PlanPptxImporterService
             'fontStyle' => 'normal',
             'underline' => false,
             'linethrough' => false,
+            'charSpacing' => 0,
             'fill' => '#111827',
             'studioLink' => null,
         ];
@@ -1184,7 +1181,15 @@ class PlanPptxImporterService
         $tbLeft = round($box['left'] + $lIns, 2);
         $lineH = $firstLineHeight ?? 1.16;
         $lineCount = max(1, count($lines));
-        $estTextH = max($baseStyle['fontSize'] * $lineH, $lineCount * $baseStyle['fontSize'] * $lineH);
+        $estTextH = 0.0;
+        for ($li = 0; $li < $lineCount; $li++) {
+            $liFs = (float) ($lineMaxFontSizes[$li] ?? 0.0);
+            if ($liFs <= 0.0) {
+                $liFs = (float) $baseStyle['fontSize'];
+            }
+            $estTextH += $liFs * $lineH;
+        }
+        $estTextH = max((float) $baseStyle['fontSize'] * $lineH, $estTextH);
         $innerH = max(16.0, $box['height'] - $tIns - $bIns);
 
         $tbTop = round($box['top'] + $tIns, 2);
@@ -1235,7 +1240,7 @@ class PlanPptxImporterService
             'fill' => $baseStyle['fill'],
             'textAlign' => $firstAlign ?? 'left',
             'lineHeight' => $lineH,
-            'charSpacing' => 0,
+            'charSpacing' => (int) ($baseStyle['charSpacing'] ?? 0),
             'styles' => $lineStyles === [] ? [] : $lineStyles,
             'opacity' => 1,
             'shadow' => $shadow,
@@ -1269,6 +1274,7 @@ class PlanPptxImporterService
         $strike = false;
         $fill = '#111827';
         $link = null;
+        $spcHundredths = 0.0;
 
         foreach ([$defRPr, $rPr] as $node) {
             if (! ($node instanceof DOMElement)) {
@@ -1279,6 +1285,9 @@ class PlanPptxImporterService
                 if ($szVal > 0) {
                     $fontSizePt = $szVal / 100.0;
                 }
+            }
+            if ($node->hasAttribute('spc')) {
+                $spcHundredths = (float) $node->getAttribute('spc');
             }
             if ($node->hasAttribute('b')) {
                 $bold = in_array(strtolower($node->getAttribute('b')), ['1', 'true'], true);
@@ -1325,6 +1334,11 @@ class PlanPptxImporterService
         }
 
         $studioPx = max(10, min(140, (int) round($fontSizePt * $this->fontScaleFactor)));
+        $charSpacing = 0;
+        if (abs($spcHundredths) > 0.01 && $studioPx > 0) {
+            $spcPx = ($spcHundredths / 100.0) * $this->fontScaleFactor;
+            $charSpacing = (int) round(($spcPx / $studioPx) * 1000.0);
+        }
 
         return [
             'fontFamily' => $fontFamily,
@@ -1333,6 +1347,7 @@ class PlanPptxImporterService
             'fontStyle' => $italic ? 'italic' : 'normal',
             'underline' => $underline,
             'linethrough' => $strike,
+            'charSpacing' => $charSpacing,
             'fill' => $fill,
             'studioLink' => $link,
         ];
@@ -1346,7 +1361,7 @@ class PlanPptxImporterService
     private function diffCharStyle(array $run, array $base): array
     {
         $diff = [];
-        foreach (['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'underline', 'linethrough', 'fill', 'studioLink'] as $k) {
+        foreach (['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'underline', 'linethrough', 'charSpacing', 'fill', 'studioLink'] as $k) {
             if (($run[$k] ?? null) !== ($base[$k] ?? null) && ($run[$k] !== null)) {
                 $diff[$k] = $run[$k];
             }
