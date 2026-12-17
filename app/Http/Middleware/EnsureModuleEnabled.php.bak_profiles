@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Models\ModuleSetting;
+use Closure;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+class EnsureModuleEnabled
+{
+    public function handle(Request $request, Closure $next): Response
+    {
+        if (! ModuleSetting::isEnabled('block_hidden_module_routes', true)) {
+            return $next($request);
+        }
+
+        $path = '/' . ltrim($request->path(), '/');
+
+        // Nunca bloqueia o painel Admin nem rotas de autenticação
+        if (str_starts_with($path, '/admin') || str_starts_with($path, '/login') || str_starts_with($path, '/logout')) {
+            return $next($request);
+        }
+
+        $requiredModule = null;
+        if ($path === '/planejamento' || str_starts_with($path, '/planejamento/') || str_starts_with($path, '/api/portal/planning')) {
+            $requiredModule = 'module_planning';
+        } elseif ($path === '/crm' || str_starts_with($path, '/crm/') || str_starts_with($path, '/api/portal/crm')) {
+            $requiredModule = 'module_crm';
+        } elseif ($path === '/rateios' || str_starts_with($path, '/rateios/') || str_starts_with($path, '/api/portal/rateios')) {
+            $requiredModule = 'module_allocations';
+        }
+
+        if ($requiredModule !== null && ! ModuleSetting::isEnabled($requiredModule, true)) {
+            if ($request->expectsJson() || str_starts_with($path, '/api/')) {
+                abort(403, 'Este módulo está temporariamente oculto pela Administração.');
+            }
+
+            // Redireciona para o primeiro módulo ativo disponível
+            if (ModuleSetting::isEnabled('module_pi', true)) {
+                return redirect()->route('portal.orders.index');
+            }
+            if (ModuleSetting::isEnabled('module_allocations', true)) {
+                return redirect()->route('portal.allocations.index');
+            }
+            if (ModuleSetting::isEnabled('module_crm', true)) {
+                return redirect()->route('portal.crm.index');
+            }
+            if ($request->user() && method_exists($request->user(), 'isAdminOrManager') && $request->user()->isAdminOrManager()) {
+                return redirect('/admin');
+            }
+
+            abort(403, 'Este módulo está temporariamente oculto pela Administração.');
+        }
+
+        return $next($request);
+    }
+}

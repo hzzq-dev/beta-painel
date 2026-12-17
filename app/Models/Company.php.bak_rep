@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Company extends Model
+{
+    protected $fillable = [
+        'legal_name',
+        'trade_name',
+        'cnpj',
+        'segment',
+        'city',
+        'state',
+        'notes',
+        'is_active',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'is_active' => 'boolean',
+        ];
+    }
+
+    public static function segmentOptions(): array
+    {
+        return [
+            'radio' => 'Rádio',
+            'tv' => 'TV',
+            'jornal' => 'Jornal',
+            'internet' => 'Internet / Digital',
+            'holding' => 'Matriz / Holding / Administrativo',
+            'outro' => 'Outro',
+        ];
+    }
+
+    public function getDisplayNameAttribute(): string
+    {
+        $base = $this->trade_name ?: $this->legal_name;
+
+        return $this->cnpj ? "{$base} ({$this->cnpj})" : $base;
+    }
+
+    public function users(): HasMany
+    {
+        return $this->hasMany(User::class, 'company_id');
+    }
+
+    public function leaves(): HasMany
+    {
+        return $this->hasMany(EmployeeLeave::class, 'company_id');
+    }
+}

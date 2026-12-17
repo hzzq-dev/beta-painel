@@ -23,6 +23,13 @@ class PriceTableResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'Planejamento';
 
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return \App\Models\ModuleSetting::isEnabled('module_planning')
+            ? 'Planejamento'
+            : 'Comercial';
+    }
+
     protected static ?string $modelLabel = 'Tabela de Preços';
 
     protected static ?string $pluralModelLabel = 'Tabelas de Preços';
@@ -33,7 +40,11 @@ class PriceTableResource extends Resource
     {
         $user = auth()->user();
 
-        return $user && method_exists($user, 'canAccessPlanning') && $user->canAccessPlanning();
+        if (! $user || ! method_exists($user, 'hasPermission')) {
+            return false;
+        }
+
+        return \App\Models\ModuleSetting::isEnabled('admin_price_tables') && $user->hasPermission('admin_price_tables');
     }
 
     public static function form(Schema $schema): Schema

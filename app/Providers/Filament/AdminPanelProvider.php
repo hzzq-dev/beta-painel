@@ -31,6 +31,9 @@ class AdminPanelProvider extends PanelProvider
             ->sidebarCollapsibleOnDesktop()
             ->sidebarWidth('16rem')
             ->login()
+            ->brandName(fn () => \App\Models\ModuleSetting::getValue('portal_brand_name', 'Rede Pampa') ?: 'Rede Pampa')
+            ->brandLogo(fn () => \App\Models\ModuleSetting::isEnabled('show_logo_in_admin', true) ? \App\Models\ModuleSetting::portalLogoUrl() : null)
+            ->brandLogoHeight('2.25rem')
             ->colors([
                 'primary' => Color::Amber,
             ])

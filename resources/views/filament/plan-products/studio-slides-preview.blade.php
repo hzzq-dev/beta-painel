@@ -2,6 +2,16 @@
     $record = $getRecord();
     $slides = ($record && is_array($record->ready_slides)) ? array_values($record->ready_slides) : [];
 
+    $ooTemplateRel = ($record && filled($record->pptx_template_path))
+        ? ltrim((string) $record->pptx_template_path, '/')
+        : '';
+    $ooTemplateExists = $ooTemplateRel !== '' && \Illuminate\Support\Facades\Storage::disk('public')->exists($ooTemplateRel);
+    $ooTemplateUrl = $ooTemplateExists ? \Illuminate\Support\Facades\Storage::disk('public')->url($ooTemplateRel) : null;
+    $ooTemplateSizeKb = $ooTemplateExists ? round(\Illuminate\Support\Facades\Storage::disk('public')->size($ooTemplateRel) / 1024, 1) : null;
+    $ooTemplateUpdatedAt = $ooTemplateExists
+        ? date('d/m/Y H:i', \Illuminate\Support\Facades\Storage::disk('public')->lastModified($ooTemplateRel))
+        : null;
+
     $preparedSlides = [];
     foreach ($slides as $idx => $slide) {
         $rawImg = $slide['preview_image'] ?? $slide['background_image'] ?? ($slide['photos'][0] ?? null);
@@ -27,12 +37,50 @@
             'imgUrl' => $imgUrl,
         ];
     }
+
+    if (empty($preparedSlides) && $ooTemplateExists && $record) {
+        $preparedSlides = app(\App\Services\Planning\PptxPreviewExtractorService::class)
+            ->extractFromPublicPath($ooTemplateRel, 'prod_' . $record->id);
+    }
 @endphp
 
 <div style="margin-top: 12px; width: 100%;">
+    @if ($ooTemplateExists)
+        <div style="border: 1px solid #d1d5db; border-radius: 10px; background: #f9fafb; padding: 14px; max-width: 760px; margin-bottom: 12px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+                <div>
+                    <div style="font-size: 13px; font-weight: 600; color: #111827;">
+                        Template PPTX salvo via ONLYOFFICE
+                        <span style="margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 11px;">.PPTX</span>
+                    </div>
+                    <div style="font-size: 12px; color: #4b5563; margin-top: 4px;">
+                        Arquivo: <strong>{{ basename($ooTemplateRel) }}</strong>
+                        @if ($ooTemplateSizeKb !== null)
+                            · {{ $ooTemplateSizeKb }} KB
+                        @endif
+                        @if ($ooTemplateUpdatedAt)
+                            · Atualizado em {{ $ooTemplateUpdatedAt }}
+                        @endif
+                    </div>
+                </div>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                    @if ($ooTemplateUrl)
+                        <a href="{{ $ooTemplateUrl }}" download style="padding: 6px 12px; border-radius: 6px; background: #111827; color: #ffffff; font-size: 12px; font-weight: 500; text-decoration: none;">
+                            Baixar PPTX
+                        </a>
+                    @endif
+                </div>
+            </div>
+        </div>
+    @endif
+
     @if (empty($preparedSlides))
         <div style="border: 1px dashed #9ca3af; border-radius: 8px; padding: 14px; font-size: 13px; color: #6b7280;">
-            Nenhuma lâmina guardada no Estúdio para este produto ainda. Clique em <strong>Abrir no Estúdio</strong> para montar e guardar.
+            @if ($ooTemplateExists)
+                Nenhuma lâmina no formato do Estúdio (<code>ready_slides</code>) guardada; a exportação/edição do produto utilizará o <strong>Template PPTX do ONLYOFFICE</strong> acima.
+            @else
+                Nenhuma lâmina guardada no Estúdio para este produto ainda. Clique em <strong>Abrir no Estúdio</strong> para montar e guardar.
+            @endif
         </div>
     @else
         <div

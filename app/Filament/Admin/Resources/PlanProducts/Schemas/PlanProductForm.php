@@ -247,10 +247,17 @@ class PlanProductForm
                         ->columns(2)
                         ->schema([
                             Actions::make([
-                                Action::make('open_studio')
-                                    ->label('Abrir no Estúdio')
-                                    ->icon('heroicon-o-arrow-top-right-on-square')
+                                Action::make('open_onlyoffice')
+                                    ->label('Editar no ONLYOFFICE')
+                                    ->icon('heroicon-o-presentation-chart-bar')
                                     ->color('primary')
+                                    ->visible(fn (?PlanProduct $record): bool => (bool) $record)
+                                    ->url(fn (PlanProduct $record): string => route('portal.planning.onlyoffice.product', $record))
+                                    ->openUrlInNewTab(),
+                                Action::make('open_studio')
+                                    ->label('Estúdio (legado)')
+                                    ->icon('heroicon-o-arrow-top-right-on-square')
+                                    ->color('gray')
                                     ->url(fn (?PlanProduct $record): string => $record
                                         ? route('portal.planning.studio', $record)
                                         : route('portal.planning.studio'))

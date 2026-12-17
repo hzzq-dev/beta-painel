@@ -587,6 +587,65 @@ class PortalInsertionOrderController extends Controller
         $agencies = Agency::where('is_active', true)->orderBy('name')->get();
         $formats = CommercialFormat::where('is_active', true)->orderBy('name')->get();
 
+        $priceTables = \App\Models\PriceTable::query()
+            ->where('is_active', true)
+            ->with([
+                'entries' => fn ($q) => $q->where('is_active', true)->orderBy('sort_order')->orderBy('id'),
+                'conversions' => fn ($q) => $q->orderBy('sort_order')->orderBy('id'),
+            ])
+            ->orderBy('id')
+            ->get();
+
+        $entryTypeLabels = \App\Models\PriceTableEntry::entryTypeOptions();
+
+        $serializedPriceTables = $priceTables->map(function (\App\Models\PriceTable $pt) use ($entryTypeLabels): array {
+            return [
+                'id' => $pt->id,
+                'vehicle_id' => $pt->vehicle_id,
+                'title' => $pt->title,
+                'region_label' => $pt->region_label ?? '',
+                'conversions' => $pt->conversions->map(fn ($c) => [
+                    'duration_label' => (string) $c->duration_label,
+                    'multiplier' => (float) $c->multiplier,
+                    'notes' => (string) ($c->notes ?? ''),
+                ])->values()->all(),
+                'entries' => $pt->entries->map(function ($e) use ($pt, $entryTypeLabels): array {
+                    $name = trim((string) $e->name);
+                    $fmt = trim((string) ($e->format_label ?? ''));
+                    $label = ($name !== '' && $fmt !== '' && ! str_contains(mb_strtolower($name), mb_strtolower($fmt)))
+                        ? "{$name} ({$fmt})"
+                        : ($name !== '' ? $name : $fmt);
+                    $label = \Illuminate\Support\Str::limit($label, 115, '');
+
+                    $haystack = mb_strtolower($name . ' ' . $fmt);
+                    if (str_contains($haystack, 'cpm')) {
+                        $tipoCobranca = 'cpm';
+                    } elseif (in_array($e->entry_type, ['patrocinio_programa', 'patrocinio_quadro', 'rede_especial'], true)) {
+                        $tipoCobranca = 'pacote';
+                    } else {
+                        $tipoCobranca = 'insercao';
+                    }
+
+                    return [
+                        'id' => $e->id,
+                        'vehicle_id' => $e->vehicle_id ?: $pt->vehicle_id,
+                        'entry_type' => (string) ($e->entry_type ?: 'avulso'),
+                        'entry_type_label' => $entryTypeLabels[$e->entry_type] ?? 'Tabela de Preços',
+                        'name' => $name,
+                        'format_label' => $fmt,
+                        'label' => $label,
+                        'time_slot' => trim((string) ($e->time_slot ?? '')),
+                        'frequency_schedule' => trim((string) ($e->frequency_schedule ?? '')),
+                        'observations' => trim((string) ($e->observations ?? '')),
+                        'valor' => (float) $e->base_price,
+                        'tipoCobranca' => $tipoCobranca,
+                    ];
+                })->values()->all(),
+            ];
+        })->values()->all();
+
+        $defaultConversions = \App\Models\PriceTable::defaultConversions();
+
         $historyQuery = InsertionOrder::with(['vehicle', 'client', 'agency', 'executive', 'items'])
             ->latest('id')
             ->limit(250);
@@ -646,6 +705,8 @@ class PortalInsertionOrderController extends Controller
             'clientes' => $serializedClients,
             'agencias' => $serializedAgencies,
             'aproveitamentos' => $serializedFormats,
+            'tabelasPrecos' => $serializedPriceTables,
+            'conversoesPadrao' => $defaultConversions,
             'historico' => $serializedHistory,
             'ultimoSequencial' => $ultimoSequencial,
             'initialPi' => $initialPi,

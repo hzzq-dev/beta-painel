@@ -1,0 +1,111 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
+use Throwable;
+
+class ModuleSetting extends Model
+{
+    public const CACHE_KEY = 'system_module_settings_map_v1';
+
+    protected static ?array $runtimeMap = null;
+
+    protected $fillable = [
+        'key',
+        'is_enabled',
+        'updated_by',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'is_enabled' => 'boolean',
+        ];
+    }
+
+    public static function defaults(): array
+    {
+        return [
+            // Módulos principais do Portal
+            'module_pi' => true,
+            'module_planning' => true,
+            'module_allocations' => true,
+            'module_crm' => true,
+            'module_finance' => true,
+
+            // Menus do Painel Admin (controle granular)
+            'admin_price_tables' => true,
+            'admin_planning_proposals' => true,
+            'admin_planning_products' => true,
+            'admin_planning_fonts' => true,
+            'admin_commercial' => true,
+            'admin_cadastros' => true,
+
+            // Comportamento de URLs diretas
+            'block_hidden_module_routes' => true,
+        ];
+    }
+
+    public static function allStates(): array
+    {
+        if (static::$runtimeMap !== null) {
+            return static::$runtimeMap;
+        }
+
+        $defaults = static::defaults();
+
+        try {
+            $stored = Cache::remember(static::CACHE_KEY, 3600, function (): array {
+                if (! Schema::hasTable('module_settings')) {
+                    return [];
+                }
+
+                return static::query()
+                    ->pluck('is_enabled', 'key')
+                    ->map(fn ($v) => (bool) $v)
+                    ->all();
+            });
+
+            static::$runtimeMap = array_merge($defaults, $stored);
+        } catch (Throwable) {
+            static::$runtimeMap = $defaults;
+        }
+
+        return static::$runtimeMap;
+    }
+
+    public static function isEnabled(string $key, bool $default = true): bool
+    {
+        $states = static::allStates();
+
+        return (bool) ($states[$key] ?? $default);
+    }
+
+    public static function setStates(array $states, ?int $userId = null): void
+    {
+        $defaults = static::defaults();
+
+        foreach ($defaults as $key => $defaultVal) {
+            $val = array_key_exists($key, $states) ? (bool) $states[$key] : $defaultVal;
+
+            static::updateOrCreate(
+                ['key' => $key],
+                [
+                    'is_enabled' => $val,
+                    'updated_by' => $userId,
+                ]
+            );
+        }
+
+        static::flushCache();
+    }
+
+    public static function flushCache(): void
+    {
+        static::$runtimeMap = null;
+        Cache::forget(static::CACHE_KEY);
+    }
+}

@@ -14,60 +14,7 @@
 
   @include('portal.partials.menu-v2-styles')
 <header class="portal-header-v2 no-print">
-  @php
-    $portalLogoUrl = null;
-    foreach (['images/portal-logo.svg', 'images/portal-logo.png', 'images/portal-logo.webp', 'images/portal-logo.jpg'] as $logoCand) {
-        if (is_file(public_path($logoCand))) {
-            $portalLogoUrl = asset($logoCand) . '?v=' . filemtime(public_path($logoCand));
-            break;
-        } elseif (is_file(base_path($logoCand))) {
-            $portalLogoUrl = url($logoCand) . '?v=' . filemtime(base_path($logoCand));
-            break;
-        }
-    }
-  @endphp
-
-  <div class="portal-bar-main">
-    <a href="{{ route('portal.orders.index') }}" class="portal-brand-slot" title="Portal Comercial — Rede Pampa">
-      @if($portalLogoUrl)
-        <img src="{{ $portalLogoUrl }}" alt="Rede Pampa" class="portal-brand-logo-img" />
-      @else
-        <span class="portal-brand-fallback-badge">RP</span>
-        <span class="portal-brand-fallback-text">
-          <strong>Rede Pampa</strong>
-          <small>Portal Comercial</small>
-        </span>
-      @endif
-    </a>
-
-    <nav class="portal-primary-nav" aria-label="Navegação Principal">
-      <button type="button" id="btnPrimaryPi" class="portal-primary-btn is-active" data-primary-module="pi">
-        PI (Inclusão/Criação)
-        <span class="portal-caret">▾</span>
-      </button>
-      @if (auth()->user()?->canAccessPlanning())
-        <a href="{{ route('portal.planning.index') }}" class="portal-primary-btn">Planejamento</a>
-      @endif
-      <a href="{{ route('portal.crm.index') }}" class="portal-primary-btn">
-        CRM
-      </a>
-      <button type="button" class="btn btn-tab portal-primary-btn portal-fin-btn" data-tab="relatorio">Meu Financeiro</button>
-    </nav>
-
-    <div class="portal-user-zone">
-      <div class="portal-user-info">
-        <span class="portal-user-name">{{ auth()->user()->name ?? '' }}</span>
-        <span class="portal-user-role">{{ $isAdmin ? 'Administração' : 'Executivo' }}</span>
-      </div>
-      @if ($isAdmin)
-        <a href="/admin" class="portal-util-btn portal-util-admin">Admin</a>
-      @endif
-      <form method="POST" action="{{ route('logout') }}" style="margin:0;">
-        @csrf
-        <button type="submit" class="portal-util-btn portal-util-logout">Sair</button>
-      </form>
-    </div>
-  </div>
+  @include('portal.partials.topbar-main', ['activeModule' => 'pi'])
 
   <div class="portal-subbar" id="piSubbar">
     <div class="portal-subbar-inner">
@@ -885,7 +832,7 @@
     window.PI_PORTAL_CONFIG = @json($portalPayload);
   </script>
   <script>window.PORTAL_DEFAULT_INVOICING_TYPE_ID = {{ \App\Models\InvoicingType::defaultId() ?: 'null' }};</script>
-<script src="{{ asset('js/pi-portal.js?v=1797016191') }}?v=1796923460"></script>
+<script src="{{ asset('js/pi-portal.js') }}?v={{ filemtime(public_path('js/pi-portal.js')) }}"></script>
 <!-- PORTAL-MENU-V2-SCRIPT-START -->
 <script>
 (function () {

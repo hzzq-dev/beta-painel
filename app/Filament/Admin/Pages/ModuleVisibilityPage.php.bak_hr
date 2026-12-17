@@ -1,0 +1,154 @@
+<?php
+
+namespace App\Filament\Admin\Pages;
+
+use App\Models\ModuleSetting;
+use BackedEnum;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
+use Filament\Pages\Page;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
+use UnitEnum;
+
+class ModuleVisibilityPage extends Page
+{
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-adjustments-horizontal';
+
+    protected static string|UnitEnum|null $navigationGroup = 'Administração';
+
+    protected static ?string $navigationLabel = 'Módulos, Menus & Logo';
+
+    protected static ?string $title = 'Módulos, Menus e Identidade Visual';
+
+    protected static ?int $navigationSort = 3;
+
+    protected string $view = 'filament.admin.pages.module-visibility-page';
+
+    public ?array $data = [];
+
+    public static function canAccess(): bool
+    {
+        $user = auth()->user();
+
+        return $user && method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin();
+    }
+
+    public function mount(): void
+    {
+        $this->form->fill(ModuleSetting::allFormState());
+    }
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                Section::make('Identidade Visual & Logo da Rede Pampa')
+                    ->description('O logo enviado aqui aparece automaticamente no cabeçalho unificado de todos os módulos do Portal e no Painel Admin.')
+                    ->columns(2)
+                    ->schema([
+                        FileUpload::make('portal_logo_path')
+                            ->label('Logo da Rede Pampa (PNG, SVG, WebP ou JPG)')
+                            ->disk('public')
+                            ->directory('branding')
+                            ->visibility('public')
+                            ->acceptedFileTypes(['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'])
+                            ->maxSize(4096)
+                            ->imagePreviewHeight('70')
+                            ->openable()
+                            ->downloadable()
+                            ->helperText('Recomendado: PNG ou SVG horizontal com fundo transparente (altura aproximada 80px a 160px).')
+                            ->columnSpanFull(),
+                        TextInput::make('portal_brand_name')
+                            ->label('Nome da Marca (fallback se não houver logo)')
+                            ->maxLength(80)
+                            ->placeholder('Rede Pampa'),
+                        TextInput::make('portal_brand_subtitle')
+                            ->label('Subtítulo (fallback se não houver logo)')
+                            ->maxLength(80)
+                            ->placeholder('Portal Comercial'),
+                        Toggle::make('show_logo_in_admin')
+                            ->label('Exibir o logo também no Painel Admin (/admin)')
+                            ->helperText('Substitui o texto da marca no topo da barra lateral do Admin pela imagem enviada.')
+                            ->inline(false)
+                            ->columnSpanFull(),
+                    ]),
+
+                Section::make('Módulos Principais do Portal')
+                    ->description('Controla os botões da barra superior unificada do Portal e o acesso aos respectivos módulos.')
+                    ->columns(2)
+                    ->schema([
+                        Toggle::make('module_pi')
+                            ->label('PI (Inclusão / Criação)')
+                            ->helperText('Exibe o menu de PI na barra superior do Portal.')
+                            ->inline(false),
+                        Toggle::make('module_planning')
+                            ->label('Planejamento')
+                            ->helperText('Exibe o módulo Planejamento (/planejamento) e seus submenus no Admin (exceto Tabelas de Preços, que tem chave própria).')
+                            ->inline(false),
+                        Toggle::make('module_allocations')
+                            ->label('Gestão de Rateio')
+                            ->helperText('Exibe o módulo Gestão de Rateio (/rateios), planilhas Excel, Memorando e Relatório de Conferência.')
+                            ->inline(false),
+                        Toggle::make('module_crm')
+                            ->label('CRM')
+                            ->helperText('Exibe o módulo CRM (/crm) no Portal e todo o grupo CRM no painel Admin.')
+                            ->inline(false),
+                        Toggle::make('module_finance')
+                            ->label('Meu Financeiro')
+                            ->helperText('Exibe o atalho Meu Financeiro na barra superior do Portal.')
+                            ->inline(false),
+                        Toggle::make('block_hidden_module_routes')
+                            ->label('Bloquear acesso direto pela URL')
+                            ->helperText('Quando ativo, redireciona automaticamente quem tentar abrir diretamente a URL de um módulo oculto.')
+                            ->inline(false),
+                    ]),
+
+                Section::make('Menus do Painel Administrativo (Sidebar)')
+                    ->description('Controle fino dos grupos e telas do /admin. A área "Administração" permanece sempre visível para evitar bloqueio.')
+                    ->columns(2)
+                    ->schema([
+                        Toggle::make('admin_price_tables')
+                            ->label('Tabelas de Preços (Independente)')
+                            ->helperText('Mantém Tabelas de Preços visível no Admin mesmo quando o módulo Planejamento estiver oculto.')
+                            ->inline(false),
+                        Toggle::make('admin_planning_proposals')
+                            ->label('Planejamento → Propostas & Apresentações')
+                            ->helperText('Exibe o menu de Propostas no Admin (requer o módulo Planejamento ligado).')
+                            ->inline(false),
+                        Toggle::make('admin_planning_products')
+                            ->label('Planejamento → Produtos & Aproveitamentos')
+                            ->helperText('Exibe o menu de Produtos & Aproveitamentos no Admin (requer o módulo Planejamento ligado).')
+                            ->inline(false),
+                        Toggle::make('admin_planning_fonts')
+                            ->label('Planejamento → Fontes do PPTX')
+                            ->helperText('Exibe o menu de Fontes do PPTX no Admin (requer o módulo Planejamento ligado).')
+                            ->inline(false),
+                        Toggle::make('admin_commercial')
+                            ->label('Grupo Comercial (Admin)')
+                            ->helperText('Controla PIs, Metas de Executivos e Relatório Comercial no painel Admin.')
+                            ->inline(false),
+                        Toggle::make('admin_cadastros')
+                            ->label('Grupo Cadastros (Admin)')
+                            ->helperText('Controla Clientes, Agências, Veículos, Formatos Comerciais e Tipos de Faturamento.')
+                            ->inline(false),
+                    ]),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $state = $this->form->getState();
+        ModuleSetting::setStates($state, auth()->id());
+
+        Notification::make()
+            ->title('Configurações de logo, módulos e menus salvas com sucesso.')
+            ->success()
+            ->send();
+
+        $this->redirect(static::getUrl());
+    }
+}

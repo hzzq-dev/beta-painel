@@ -56,6 +56,17 @@ Route::middleware(['auth'])->group(function () {
 });
 
 Route::middleware(['auth'])->group(function () {
+    Route::get('/rateios', [\App\Http\Controllers\PortalAllocationController::class, 'index'])->name('portal.allocations.index');
+    Route::get('/api/portal/rateios/bootstrap', [\App\Http\Controllers\PortalAllocationController::class, 'bootstrap'])->name('portal.allocations.api.bootstrap');
+    Route::post('/api/portal/rateios', [\App\Http\Controllers\PortalAllocationController::class, 'save'])->name('portal.allocations.api.save');
+    Route::delete('/api/portal/rateios/{planAllocation}', [\App\Http\Controllers\PortalAllocationController::class, 'destroy'])->name('portal.allocations.api.delete');
+    Route::get('/rateios/{planAllocation}/imprimir', [\App\Http\Controllers\PortalAllocationController::class, 'print'])->name('portal.allocations.print');
+    Route::get('/rateios/{planAllocation}/excel', [\App\Http\Controllers\PortalAllocationController::class, 'exportExcel'])->name('portal.allocations.excel');
+    Route::get('/rateios/{planAllocation}/memorando-docx', [\App\Http\Controllers\PortalAllocationController::class, 'exportMemorandoDocx'])->name('portal.allocations.memorando_docx');
+    Route::post('/api/portal/rateios/{planAllocation}/converter-pis', [\App\Http\Controllers\PortalAllocationController::class, 'convertToPis'])->name('portal.allocations.api.convert');
+});
+
+Route::middleware(['auth'])->group(function () {
     Route::get('/planejamento', [\App\Http\Controllers\PortalPlanningController::class, 'index'])->name('portal.planning.index');
     Route::get('/planejamento/estudio/{planProduct?}', [\App\Http\Controllers\PortalPlanningController::class, 'studio'])->name('portal.planning.studio');
     Route::post('/api/portal/planejamento/estudio/salvar', [\App\Http\Controllers\PortalPlanningController::class, 'saveStudioReadySlides'])->name('portal.planning.api.studio.save');
@@ -71,3 +82,33 @@ Route::middleware(['auth'])->group(function () {
 });
 
 Route::middleware(['web', 'auth'])->get('/admin/price-tables/{priceTable}/pdf', [\App\Http\Controllers\PriceTablePdfController::class, 'show'])->name('admin.price-tables.pdf');
+
+// ONLYOFFICE Docs — Editor integrado de PPTX (Propostas e Templates de Produto)
+Route::middleware(['auth'])->group(function () {
+    Route::get('/planejamento/onlyoffice/propostas/{proposal}', [\App\Http\Controllers\OnlyOfficeController::class, 'editProposal'])
+        ->name('portal.planning.onlyoffice.proposal');
+    Route::get('/planejamento/onlyoffice/produtos/{planProduct}', [\App\Http\Controllers\OnlyOfficeController::class, 'editProduct'])
+        ->name('portal.planning.onlyoffice.product');
+    Route::post('/planejamento/onlyoffice/produtos/{planProduct}/upload', [\App\Http\Controllers\OnlyOfficeController::class, 'uploadProductPptx'])
+        ->name('portal.planning.onlyoffice.product.upload');
+});
+Route::get('/onlyoffice/download/{type}/{id}', [\App\Http\Controllers\OnlyOfficeController::class, 'download'])
+    ->name('onlyoffice.download');
+Route::post('/onlyoffice/callback/{type}/{id}', [\App\Http\Controllers\OnlyOfficeController::class, 'callback'])
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])
+    ->name('onlyoffice.callback');
+
+Route::middleware(['web', 'auth'])->prefix('admin/rh/relatorios')->name('admin.hr.reports.')->group(function () {
+    Route::get('/escalas/pdf', [\App\Http\Controllers\HrReportExportController::class, 'schedulesPdf'])->name('schedules.pdf');
+    Route::get('/escalas/excel', [\App\Http\Controllers\HrReportExportController::class, 'schedulesExcel'])->name('schedules.excel');
+    Route::get('/ferias/pdf', [\App\Http\Controllers\HrReportExportController::class, 'vacationsPdf'])->name('vacations.pdf');
+    Route::get('/ferias/excel', [\App\Http\Controllers\HrReportExportController::class, 'vacationsExcel'])->name('vacations.excel');
+});
+
+Route::middleware(['auth'])->group(function () {
+    Route::get('/planejamento/precificacao', [\App\Http\Controllers\PortalPricingController::class, 'index'])->name('portal.pricing.index');
+    Route::get('/api/portal/planning/precificacao/bootstrap', [\App\Http\Controllers\PortalPricingController::class, 'bootstrap'])->name('portal.pricing.api.bootstrap');
+    Route::post('/api/portal/planning/precificacao', [\App\Http\Controllers\PortalPricingController::class, 'save'])->name('portal.pricing.api.save');
+    Route::delete('/api/portal/planning/precificacao/{pricingPlan}', [\App\Http\Controllers\PortalPricingController::class, 'destroy'])->name('portal.pricing.api.delete');
+    Route::get('/planejamento/precificacao/{pricingPlan}/excel', [\App\Http\Controllers\PortalPricingController::class, 'exportExcel'])->name('portal.pricing.excel');
+});

@@ -5,8 +5,10 @@ namespace App\Filament\Admin\Resources\Users;
 use App\Filament\Admin\Resources\Users\Pages\CreateUser;
 use App\Filament\Admin\Resources\Users\Pages\EditUser;
 use App\Filament\Admin\Resources\Users\Pages\ListUsers;
+use App\Filament\Admin\Resources\Users\RelationManagers\LeavesRelationManager;
 use App\Filament\Admin\Resources\Users\Schemas\UserForm;
 use App\Filament\Admin\Resources\Users\Tables\UsersTable;
+use App\Models\ModuleSetting;
 use App\Models\User;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -16,24 +18,37 @@ use UnitEnum;
 
 class UserResource extends Resource
 {
+    protected static ?string $model = User::class;
+
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-users';
+
+    protected static string|UnitEnum|null $navigationGroup = 'Gestão de Pessoas';
+
+    protected static ?string $modelLabel = 'Usuário';
+
+    protected static ?string $pluralModelLabel = 'Usuários';
+
+    protected static ?string $navigationLabel = 'Usuários';
+
+    protected static ?int $navigationSort = 1;
 
     public static function canAccess(): bool
     {
         $user = auth()->user();
 
-        return $user && (method_exists($user, 'isAdminOrManager') && $user->isAdminOrManager());
+        if (! $user || ! method_exists($user, 'hasPermission')) {
+            return false;
+        }
+
+        return $user->hasPermission('admin_users') || $user->hasPermission('admin_hr');
     }
-    protected static ?string $model = User::class;
 
-    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-users';
-
-    protected static string|UnitEnum|null $navigationGroup = 'Administração';
-
-    protected static ?string $modelLabel = 'Usuário';
-
-    protected static ?string $pluralModelLabel = 'Usuários e Executivos';
-
-    protected static ?int $navigationSort = 10;
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        return ModuleSetting::isEnabled('admin_hr', true)
+            ? 'Gestão de Pessoas'
+            : 'Administração';
+    }
 
     public static function form(Schema $schema): Schema
     {
@@ -47,7 +62,9 @@ class UserResource extends Resource
 
     public static function getRelations(): array
     {
-        return [];
+        return [
+            LeavesRelationManager::class,
+        ];
     }
 
     public static function getPages(): array

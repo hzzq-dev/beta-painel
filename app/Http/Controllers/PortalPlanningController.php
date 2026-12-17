@@ -19,15 +19,107 @@ use Illuminate\View\View;
 
 class PortalPlanningController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request): View|\Illuminate\Http\RedirectResponse
     {
         $user = $request->user();
         abort_unless($user && $user->canAccessPlanning(), 403);
 
-        return view('portal.planning', [
+        $showGenerator = \App\Models\ModuleSetting::isEnabled('portal_planning_proposal_generator', false);
+        $showStudio = \App\Models\ModuleSetting::isEnabled('portal_planning_studio', true);
+        $tools = \Illuminate\Support\Facades\Schema::hasTable('planning_tools')
+            ? \App\Models\PlanningTool::visibleForUser($user)
+            : collect();
+
+        $requestedSlug = trim((string) $request->query('opcao', ''));
+
+        if ($requestedSlug === 'propostas' && $showGenerator) {
+            return view('portal.planning', [
+                'user' => $user,
+                'isAdmin' => $user->isAdminOrManager(),
+                'initialProposalId' => $request->query('proposta'),
+                'planningTools' => $tools,
+                'activeTool' => null,
+                'activeSection' => 'propostas',
+                'showProposalGenerator' => $showGenerator,
+                'showStudioBtn' => $showStudio,
+            ]);
+        }
+
+        if ($requestedSlug === 'propostas' && ! $showGenerator) {
+            $requestedSlug = '';
+        }
+
+        if ($requestedSlug === '' && $request->filled('proposta') && $showGenerator) {
+            return view('portal.planning', [
+                'user' => $user,
+                'isAdmin' => $user->isAdminOrManager(),
+                'initialProposalId' => $request->query('proposta'),
+                'planningTools' => $tools,
+                'activeTool' => null,
+                'activeSection' => 'propostas',
+                'showProposalGenerator' => $showGenerator,
+                'showStudioBtn' => $showStudio,
+            ]);
+        }
+
+        if ($requestedSlug !== '') {
+            $selectedTool = $tools->firstWhere('slug', $requestedSlug);
+            if ($selectedTool) {
+                if ($selectedTool->tool_type === 'link') {
+                    $ext = \App\Models\PlanningTool::safeUrl($selectedTool->external_url);
+                    if ($ext) {
+                        return redirect()->away($ext);
+                    }
+                }
+
+                return view('portal.planning-hub', [
+                    'user' => $user,
+                    'isAdmin' => $user->isAdminOrManager(),
+                    'planningTools' => $tools,
+                    'activeTool' => $selectedTool,
+                    'activeSection' => $selectedTool->slug,
+                    'showProposalGenerator' => $showGenerator,
+                    'showStudioBtn' => $showStudio,
+                ]);
+            }
+        }
+
+        $defaultTool = $tools->first(fn ($t) => $t->is_default && $t->tool_type !== 'link')
+            ?? (! $showGenerator ? $tools->first(fn ($t) => $t->tool_type !== 'link') : null);
+
+        if ($defaultTool) {
+            return view('portal.planning-hub', [
+                'user' => $user,
+                'isAdmin' => $user->isAdminOrManager(),
+                'planningTools' => $tools,
+                'activeTool' => $defaultTool,
+                'activeSection' => $defaultTool->slug,
+                'showProposalGenerator' => $showGenerator,
+                'showStudioBtn' => $showStudio,
+            ]);
+        }
+
+        if ($showGenerator) {
+            return view('portal.planning', [
+                'user' => $user,
+                'isAdmin' => $user->isAdminOrManager(),
+                'initialProposalId' => $request->query('proposta'),
+                'planningTools' => $tools,
+                'activeTool' => null,
+                'activeSection' => 'propostas',
+                'showProposalGenerator' => $showGenerator,
+                'showStudioBtn' => $showStudio,
+            ]);
+        }
+
+        return view('portal.planning-hub', [
             'user' => $user,
             'isAdmin' => $user->isAdminOrManager(),
-            'initialProposalId' => $request->query('proposta'),
+            'planningTools' => $tools,
+            'activeTool' => null,
+            'activeSection' => 'hub',
+            'showProposalGenerator' => $showGenerator,
+            'showStudioBtn' => $showStudio,
         ]);
     }
 
@@ -51,6 +143,7 @@ class PortalPlanningController extends Controller
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get();
+        if (is_iterable($products)) { foreach ($products as $__p) { if (is_object($__p) && isset($__p->id) && ! isset($__p->preview_slides)) { $__p->setAttribute('preview_slides', $this->buildProductPreviewSlides((int) $__p->id)); } } }
 
         $clients = Client::orderBy('name')->get(['id', 'name', 'trade_name', 'logo_path']);
         $agencies = Agency::orderBy('name')->get(['id', 'name']);
@@ -499,5 +592,33 @@ class PortalPlanningController extends Controller
             'plan_product_id' => $product->id,
             'ready_slides' => $product->ready_slides,
         ]);
+    }
+
+    private function buildProductPreviewSlides(int $productId): array
+    {
+        $relDir = "plan-products/previews/prod_{$productId}";
+        $disk = \Illuminate\Support\Facades\Storage::disk('public');
+        if (! $disk->exists($relDir)) {
+            return [];
+        }
+        $files = $disk->files($relDir);
+        $imgFiles = array_values(array_filter($files, function ($f) {
+            return (bool) preg_match('/\.(png|jpe?g|webp)$/i', $f);
+        }));
+        natsort($imgFiles);
+        $imgFiles = array_values($imgFiles);
+
+        $out = [];
+        foreach ($imgFiles as $i => $f) {
+            $out[] = [
+                'title' => 'Lâmina ' . ($i + 1),
+                'subtitle' => 'Prévia do PPTX',
+                'body' => '',
+                'preview_image' => $f,
+                'background_image' => $f,
+                'photos' => [$f],
+            ];
+        }
+        return $out;
     }
 }

@@ -31,10 +31,11 @@ class PlanProposalResource extends Resource
     {
         $user = auth()->user();
 
-        return $user && (
-            (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin())
-            || (method_exists($user, 'isPlanningAdmin') && $user->isPlanningAdmin())
-        );
+        if (! $user || ! method_exists($user, 'hasPermission')) {
+            return false;
+        }
+
+        return \App\Models\ModuleSetting::isEnabled('module_planning') && \App\Models\ModuleSetting::isEnabled('admin_planning_proposals') && $user->hasPermission('admin_planning');
     }
 
     public static function getNavigationBadge(): ?string

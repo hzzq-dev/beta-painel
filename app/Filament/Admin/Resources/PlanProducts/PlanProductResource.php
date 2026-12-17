@@ -32,7 +32,11 @@ class PlanProductResource extends Resource
     {
         $user = auth()->user();
 
-        return $user && method_exists($user, 'canAccessPlanning') && $user->canAccessPlanning();
+        if (! $user || ! method_exists($user, 'hasPermission')) {
+            return false;
+        }
+
+        return \App\Models\ModuleSetting::isEnabled('module_planning') && \App\Models\ModuleSetting::isEnabled('admin_planning_products') && $user->hasPermission('admin_planning');
     }
 
     public static function form(Schema $schema): Schema

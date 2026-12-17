@@ -1,0 +1,270 @@
+<?php
+
+namespace App\Models;
+
+use Filament\Models\Contracts\FilamentUser;
+use Filament\Panel;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Str;
+
+class User extends Authenticatable implements FilamentUser
+{
+    use HasFactory, Notifiable;
+
+    protected $fillable = [
+        'name',
+        'avatar_path',
+        'email',
+        'cpf',
+        'rg',
+        'birth_date',
+        'phone',
+        'personal_email',
+        'address',
+        'city',
+        'state',
+        'emergency_contact_name',
+        'emergency_contact_phone',
+        'password',
+        'role',
+        'manager_id',
+        'company_id',
+        'vehicle_id',
+        'job_title',
+        'department',
+        'contract_type',
+        'admission_date',
+        'termination_date',
+        'employment_status',
+        'hr_notes',
+        'require_team_goal',
+        'can_access_commercial',
+        'can_access_planning',
+        'can_access_crm',
+        'can_access_finance',
+        'can_access_hr',
+        'is_active',
+    ];
+
+    protected $hidden = [
+        'password',
+        'remember_token',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+            'birth_date' => 'date',
+            'admission_date' => 'date',
+            'termination_date' => 'date',
+            'require_team_goal' => 'boolean',
+            'can_access_commercial' => 'boolean',
+            'can_access_planning' => 'boolean',
+            'can_access_crm' => 'boolean',
+            'can_access_finance' => 'boolean',
+            'can_access_hr' => 'boolean',
+            'is_active' => 'boolean',
+        ];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $user): void {
+            if (blank($user->password)) {
+                $user->password = Str::random(32);
+            }
+            if (blank($user->employment_status)) {
+                $user->employment_status = 'active';
+            }
+        });
+
+        static::saving(function (self $user): void {
+            if ($user->employment_status === 'terminated') {
+                $user->is_active = false;
+            }
+        });
+    }
+
+    public static function contractTypeOptions(): array
+    {
+        return [
+            'clt' => 'CLT',
+            'pj' => 'PJ',
+            'estagio' => 'Estágio',
+            'temporario' => 'Temporário / Freelancer',
+            'diretoria' => 'Sócio / Diretoria',
+        ];
+    }
+
+    public static function employmentStatusOptions(): array
+    {
+        return [
+            'active' => 'Ativo',
+            'vacation' => 'Em Férias',
+            'leave' => 'Afastado',
+            'terminated' => 'Desligado',
+        ];
+    }
+
+    public function canAccessPanel(Panel $panel): bool
+    {
+        if (! $this->is_active) {
+            return false;
+        }
+
+        return in_array($this->role, [
+            'admin',
+            'super_admin',
+            'commercial_admin',
+            'planning_admin',
+            'hr_admin',
+            'manager',
+        ], true) || (bool) $this->can_access_hr;
+    }
+
+    public function isSuperAdmin(): bool
+    {
+        return in_array($this->role, ['admin', 'super_admin'], true);
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->isSuperAdmin();
+    }
+
+    public function isCommercialAdmin(): bool
+    {
+        return $this->role === 'commercial_admin';
+    }
+
+    public function isPlanningAdmin(): bool
+    {
+        return $this->role === 'planning_admin';
+    }
+
+    public function isHrAdmin(): bool
+    {
+        return $this->role === 'hr_admin';
+    }
+
+    public function isManager(): bool
+    {
+        return $this->role === 'manager';
+    }
+
+    public function isAdminOrManager(): bool
+    {
+        return in_array($this->role, [
+            'admin',
+            'super_admin',
+            'commercial_admin',
+            'planning_admin',
+            'manager',
+        ], true);
+    }
+
+    public function canAccessHr(): bool
+    {
+        if (! $this->is_active) {
+            return false;
+        }
+        if ($this->isSuperAdmin() || $this->isHrAdmin()) {
+            return true;
+        }
+
+        return (bool) ($this->can_access_hr ?? false);
+    }
+
+    public function canAccessCommercial(): bool
+    {
+        if (! $this->is_active) {
+            return false;
+        }
+        if ($this->isSuperAdmin() || $this->isCommercialAdmin()) {
+            return true;
+        }
+        if (in_array($this->role, ['hr_admin', 'collaborator'], true)) {
+            return (bool) ($this->can_access_commercial ?? false);
+        }
+
+        return (bool) ($this->can_access_commercial ?? in_array($this->role, ['manager', 'executive'], true));
+    }
+
+    public function canAccessPlanning(): bool
+    {
+        if (! $this->is_active) {
+            return false;
+        }
+        if ($this->isSuperAdmin() || $this->isPlanningAdmin() || $this->role === 'planner') {
+            return true;
+        }
+
+        return (bool) ($this->can_access_planning ?? false);
+    }
+
+    public function canAccessCrm(): bool
+    {
+        if (! $this->is_active) {
+            return false;
+        }
+        if ($this->isSuperAdmin() || $this->isCommercialAdmin()) {
+            return true;
+        }
+        if (in_array($this->role, ['hr_admin', 'collaborator'], true)) {
+            return (bool) ($this->can_access_crm ?? false);
+        }
+
+        return (bool) ($this->can_access_crm ?? in_array($this->role, ['manager', 'executive'], true));
+    }
+
+    public function canAccessFinance(): bool
+    {
+        if (! $this->is_active) {
+            return false;
+        }
+        if ($this->isSuperAdmin() || $this->isCommercialAdmin()) {
+            return true;
+        }
+        if (in_array($this->role, ['hr_admin', 'collaborator'], true)) {
+            return (bool) ($this->can_access_finance ?? false);
+        }
+
+        return (bool) ($this->can_access_finance ?? in_array($this->role, ['manager', 'executive'], true));
+    }
+
+    public function manager(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'manager_id');
+    }
+
+    public function subordinates(): HasMany
+    {
+        return $this->hasMany(self::class, 'manager_id');
+    }
+
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class, 'company_id');
+    }
+
+    public function vehicle(): BelongsTo
+    {
+        return $this->belongsTo(Vehicle::class, 'vehicle_id');
+    }
+
+    public function documents(): HasMany
+    {
+        return $this->hasMany(UserDocument::class, 'user_id')->latest('id');
+    }
+
+    public function leaves(): HasMany
+    {
+        return $this->hasMany(EmployeeLeave::class, 'user_id')->latest('start_date');
+    }
+}

@@ -26,7 +26,11 @@ class CrmSituationResource extends Resource
     {
         $user = auth()->user();
 
-        return $user && (method_exists($user, 'canAccessCommercial') && $user->canAccessCommercial());
+        if (! $user || ! method_exists($user, 'hasPermission')) {
+            return false;
+        }
+
+        return \App\Models\ModuleSetting::isEnabled('module_crm') && $user->hasPermission('admin_crm');
     }
     protected static ?string $model = CrmSituation::class;
 

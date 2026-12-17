@@ -21,7 +21,11 @@ class AgencyResource extends Resource
     {
         $user = auth()->user();
 
-        return $user && ((method_exists($user, 'canAccessCommercial') && $user->canAccessCommercial()) || (method_exists($user, 'canAccessPlanning') && $user->canAccessPlanning()));
+        if (! $user || ! method_exists($user, 'hasPermission')) {
+            return false;
+        }
+
+        return \App\Models\ModuleSetting::isEnabled('admin_cadastros') && $user->hasPermission('admin_cadastros');
     }
     protected static ?string $model = Agency::class;
 

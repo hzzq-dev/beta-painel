@@ -68,6 +68,18 @@ class PlanPptxExporterService
         $primaryProduct = $proposal->products->first();
         $primaryVehicle = $primaryProduct?->vehicle;
 
+        $singleProduct = $proposal->products->count() === 1;
+        $templateRel = ltrim((string) ($primaryProduct?->catalogProduct?->pptx_template_path ?? ''), '/');
+        if ($singleProduct && $templateRel !== '') {
+            $templateAbs = storage_path('app/public/' . $templateRel);
+            if (is_file($templateAbs) && is_readable($templateAbs)) {
+                $raw = @file_get_contents($templateAbs);
+                if (is_string($raw) && $raw !== '') {
+                    return $raw;
+                }
+            }
+        }
+
         $slidesConfig = is_array($proposal->custom_slides) && $proposal->custom_slides !== []
             ? $proposal->custom_slides
             : $this->buildDefaultSlidesConfig($proposal);
@@ -79,6 +91,45 @@ class PlanPptxExporterService
 
         if ($activeSlides === []) {
             $activeSlides = $this->buildDefaultSlidesConfig($proposal);
+        }
+
+        // Garante que todos os itens em $proposal->products (inclusive repetições do mesmo plano) tenham slide
+        $coveredIndices = [];
+        foreach ($activeSlides as $sCfg) {
+            if (is_array($sCfg) && (string) ($sCfg['type'] ?? '') === 'product_deliverables' && array_key_exists('product_index', $sCfg) && $sCfg['product_index'] !== null && $sCfg['product_index'] !== '') {
+                $coveredIndices[(int) $sCfg['product_index']] = true;
+            }
+        }
+
+        $missingProductSlides = [];
+        foreach ($proposal->products->values() as $idx => $pProd) {
+            if (! isset($coveredIndices[$idx])) {
+                $missingProductSlides[] = [
+                    'uid' => "prod_{$idx}_auto_" . uniqid(),
+                    'type' => 'product_deliverables',
+                    'enabled' => true,
+                    'vehicle_id' => $pProd->vehicle_id ?: $primaryVehicle?->id,
+                    'product_index' => $idx,
+                    'title' => $pProd->name,
+                    'photos' => [],
+                ];
+            }
+        }
+
+        if ($missingProductSlides !== []) {
+            $insertAt = null;
+            foreach ($activeSlides as $i => $sCfg) {
+                $t = (string) ($sCfg['type'] ?? '');
+                if (in_array($t, ['summary', 'observations', 'closing'], true)) {
+                    $insertAt = $i;
+                    break;
+                }
+            }
+            if ($insertAt !== null) {
+                array_splice($activeSlides, $insertAt, 0, $missingProductSlides);
+            } else {
+                array_push($activeSlides, ...$missingProductSlides);
+            }
         }
 
         if ($includePrices && $proposal->products->isNotEmpty()) {

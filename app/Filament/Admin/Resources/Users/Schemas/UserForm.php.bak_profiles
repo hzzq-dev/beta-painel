@@ -1,0 +1,407 @@
+<?php
+
+namespace App\Filament\Admin\Resources\Users\Schemas;
+
+use App\Models\Company;
+use App\Models\User;
+use App\Models\UserDocument;
+use App\Models\Vehicle;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Schema;
+
+class UserForm
+{
+    public static function configure(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                Tabs::make('Ficha do Usuário')
+                    ->columnSpanFull()
+                    ->tabs([
+                        Tab::make('Dados Pessoais & Contato')
+                            ->icon('heroicon-o-identification')
+                            ->schema([
+                                Section::make('Identificação')
+                                    ->columns(3)
+                                    ->schema([
+                                        TextInput::make('name')
+                                            ->label('Nome Completo')
+                                            ->required()
+                                            ->maxLength(255)
+                                            ->columnSpan(2),
+                                        FileUpload::make('avatar_path')
+                                            ->label('Foto')
+                                            ->image()
+                                            ->avatar()
+                                            ->disk('public')
+                                            ->directory('hr/avatars')
+                                            ->visibility('public')
+                                            ->maxSize(3072),
+                                        TextInput::make('cpf')
+                                            ->label('CPF')
+                                            ->placeholder('000.000.000-00')
+                                            ->maxLength(20),
+                                        TextInput::make('rg')
+                                            ->label('RG')
+                                            ->maxLength(30),
+                                        DatePicker::make('birth_date')
+                                            ->label('Data de Nascimento')
+                                            ->displayFormat('d/m/Y'),
+                                    ]),
+
+                                Section::make('Contato & Endereço')
+                                    ->columns(3)
+                                    ->schema([
+                                        TextInput::make('phone')
+                                            ->label('Telefone / WhatsApp')
+                                            ->placeholder('(51) 99999-9999')
+                                            ->maxLength(30),
+                                        TextInput::make('personal_email')
+                                            ->label('E-mail Pessoal')
+                                            ->email()
+                                            ->maxLength(255)
+                                            ->columnSpan(2),
+                                        TextInput::make('address')
+                                            ->label('Endereço Completo')
+                                            ->maxLength(255)
+                                            ->columnSpan(2),
+                                        TextInput::make('city')
+                                            ->label('Cidade')
+                                            ->placeholder('Porto Alegre')
+                                            ->maxLength(120),
+                                        TextInput::make('state')
+                                            ->label('UF')
+                                            ->placeholder('RS')
+                                            ->maxLength(2),
+                                        TextInput::make('emergency_contact_name')
+                                            ->label('Contato de Emergência (Nome)')
+                                            ->maxLength(150),
+                                        TextInput::make('emergency_contact_phone')
+                                            ->label('Contato de Emergência (Telefone)')
+                                            ->maxLength(30),
+                                    ]),
+                            ]),
+
+                        Tab::make('Vínculo, Razão Social & Lotação')
+                            ->icon('heroicon-o-building-office-2')
+                            ->schema([
+                                Section::make('Empresa, Veículo e Cargo')
+                                    ->columns(2)
+                                    ->schema([
+                                        Select::make('company_id')
+                                            ->label('Empresa / Razão Social')
+                                            ->relationship('company', 'legal_name')
+                                            ->getOptionLabelFromRecordUsing(fn (Company $c): string => $c->display_name)
+                                            ->searchable(['legal_name', 'trade_name', 'cnpj'])
+                                            ->preload()
+                                            ->placeholder('Selecione a razão social (Rádio, TV, Jornal, Internet...)')
+                                            ->createOptionForm([
+                                                TextInput::make('legal_name')
+                                                    ->label('Razão Social')
+                                                    ->required()
+                                                    ->maxLength(255),
+                                                TextInput::make('trade_name')
+                                                    ->label('Nome Fantasia')
+                                                    ->maxLength(255),
+                                                TextInput::make('cnpj')
+                                                    ->label('CNPJ')
+                                                    ->placeholder('00.000.000/0000-00')
+                                                    ->maxLength(30),
+                                                Select::make('segment')
+                                                    ->label('Segmento / Ramo')
+                                                    ->options(Company::segmentOptions())
+                                                    ->default('radio')
+                                                    ->required(),
+                                            ])
+                                            ->helperText('Razão social onde o colaborador está registrado/contratado.'),
+                                        Select::make('vehicle_id')
+                                            ->label('Veículo / Emissora Principal')
+                                            ->options(fn (): array => Vehicle::query()->orderBy('name')->pluck('name', 'id')->all())
+                                            ->searchable()
+                                            ->preload()
+                                            ->placeholder('Opcional (ex: TV Pampa, Rádio Grenal, Jornal O Sul...)'),
+                                        TextInput::make('job_title')
+                                            ->label('Cargo / Função')
+                                            ->placeholder('Ex: Executivo de Contas, Produtor, Editor, Operador de Áudio')
+                                            ->maxLength(150),
+                                        TextInput::make('department')
+                                            ->label('Departamento / Setor')
+                                            ->placeholder('Ex: Comercial, Jornalismo, Engenharia, Administrativo, RH')
+                                            ->maxLength(120),
+                                        Select::make('manager_id')
+                                            ->label('Gestor Direto / Gerente Responsável')
+                                            ->placeholder('Sem gestor vinculado')
+                                            ->options(function (?User $record): array {
+                                                return User::query()
+                                                    ->when($record?->id, fn ($q, $id) => $q->where('id', '!=', $id))
+                                                    ->orderBy('name')
+                                                    ->pluck('name', 'id')
+                                                    ->all();
+                                            })
+                                            ->searchable()
+                                            ->preload()
+                                            ->helperText('Também é usado na hierarquia comercial e meta de equipe.'),
+                                        Select::make('contract_type')
+                                            ->label('Regime de Contratação')
+                                            ->options(User::contractTypeOptions())
+                                            ->default('clt')
+                                            ->placeholder('Selecione o regime'),
+                                    ]),
+
+                                Section::make('Admissão, Status Funcional & Observações')
+                                    ->columns(3)
+                                    ->schema([
+                                        Select::make('employment_status')
+                                            ->label('Status Funcional')
+                                            ->options(User::employmentStatusOptions())
+                                            ->default('active')
+                                            ->live()
+                                            ->afterStateUpdated(function (Set $set, ?string $state): void {
+                                                if ($state === 'terminated') {
+                                                    $set('is_active', false);
+                                                }
+                                            })
+                                            ->required(),
+                                        DatePicker::make('admission_date')
+                                            ->label('Data de Admissão')
+                                            ->displayFormat('d/m/Y'),
+                                        DatePicker::make('termination_date')
+                                            ->label('Data de Desligamento')
+                                            ->displayFormat('d/m/Y')
+                                            ->visible(fn (Get $get): bool => $get('employment_status') === 'terminated' || filled($get('termination_date'))),
+                                        Textarea::make('hr_notes')
+                                            ->label('Observações de RH / Histórico')
+                                            ->rows(3)
+                                            ->columnSpanFull(),
+                                    ]),
+                            ]),
+
+                        Tab::make('Acesso ao Sistema & Permissões')
+                            ->icon('heroicon-o-key')
+                            ->schema([
+                                Section::make('Credenciais & Perfil')
+                                    ->columns(2)
+                                    ->schema([
+                                        Toggle::make('is_active')
+                                            ->label('Acesso ao Sistema Ativo (Login liberado)')
+                                            ->helperText('Desmarque para cadastrar colaboradores que não precisam fazer login no Portal ou Admin.')
+                                            ->default(true)
+                                            ->live()
+                                            ->inline(false),
+                                        Select::make('role')
+                                            ->label('Perfil Principal')
+                                            ->options(function (): array {
+                                                $auth = auth()->user();
+                                                if ($auth && method_exists($auth, 'isSuperAdmin') && $auth->isSuperAdmin()) {
+                                                    return [
+                                                        'super_admin' => 'Super Admin (Acesso Total — Comercial, Planejamento, RH e Sistema)',
+                                                        'commercial_admin' => 'Admin Comercial (/admin Comercial + Equipe)',
+                                                        'planning_admin' => 'Admin Planejamento (/admin Planejamento + Portal)',
+                                                        'hr_admin' => 'RH / Gestão de Pessoas (/admin Pessoas, Empresas e Férias)',
+                                                        'manager' => 'Gerência Comercial (Portal Comercial + Equipe)',
+                                                        'executive' => 'Executivo de Contas (Portal PI, Rateio, CRM e Financeiro)',
+                                                        'planner' => 'Analista de Planejamento (Portal Planejamento)',
+                                                        'collaborator' => 'Colaborador (Apenas Cadastro RH — Sem Acesso ao Portal)',
+                                                    ];
+                                                }
+
+                                                if ($auth && method_exists($auth, 'isHrAdmin') && $auth->isHrAdmin()) {
+                                                    return [
+                                                        'collaborator' => 'Colaborador (Apenas Cadastro RH — Sem Acesso ao Portal)',
+                                                        'hr_admin' => 'RH / Gestão de Pessoas (/admin Pessoas, Empresas e Férias)',
+                                                        'executive' => 'Executivo de Contas (Portal Comercial)',
+                                                        'manager' => 'Gerência Comercial',
+                                                        'planner' => 'Analista de Planejamento',
+                                                    ];
+                                                }
+
+                                                if ($auth && method_exists($auth, 'isPlanningAdmin') && $auth->isPlanningAdmin()) {
+                                                    return [
+                                                        'planning_admin' => 'Admin Planejamento (/admin Planejamento + Visão Planejamento)',
+                                                        'planner' => 'Analista de Planejamento (Portal Planejamento)',
+                                                    ];
+                                                }
+
+                                                return [
+                                                    'commercial_admin' => 'Admin Comercial (/admin Comercial + Visão Executivo/Equipe)',
+                                                    'manager' => 'Gerência Comercial (Portal Comercial + Equipe)',
+                                                    'executive' => 'Executivo de Contas (Portal PI, CRM e Financeiro)',
+                                                    'collaborator' => 'Colaborador (Apenas Cadastro RH — Sem Acesso)',
+                                                ];
+                                            })
+                                            ->default('executive')
+                                            ->live()
+                                            ->afterStateUpdated(function (Set $set, ?string $state): void {
+                                                if (in_array($state, ['super_admin', 'admin'], true)) {
+                                                    $set('is_active', true);
+                                                    $set('can_access_commercial', true);
+                                                    $set('can_access_planning', true);
+                                                    $set('can_access_crm', true);
+                                                    $set('can_access_finance', true);
+                                                    $set('can_access_hr', true);
+                                                    $set('require_team_goal', false);
+                                                } elseif ($state === 'hr_admin') {
+                                                    $set('is_active', true);
+                                                    $set('can_access_commercial', false);
+                                                    $set('can_access_planning', false);
+                                                    $set('can_access_crm', false);
+                                                    $set('can_access_finance', false);
+                                                    $set('can_access_hr', true);
+                                                    $set('require_team_goal', false);
+                                                } elseif ($state === 'collaborator') {
+                                                    $set('is_active', false);
+                                                    $set('can_access_commercial', false);
+                                                    $set('can_access_planning', false);
+                                                    $set('can_access_crm', false);
+                                                    $set('can_access_finance', false);
+                                                    $set('can_access_hr', false);
+                                                    $set('require_team_goal', false);
+                                                } elseif ($state === 'commercial_admin') {
+                                                    $set('is_active', true);
+                                                    $set('can_access_commercial', true);
+                                                    $set('can_access_planning', false);
+                                                    $set('can_access_crm', true);
+                                                    $set('can_access_finance', true);
+                                                    $set('can_access_hr', false);
+                                                    $set('require_team_goal', false);
+                                                } elseif ($state === 'planning_admin' || $state === 'planner') {
+                                                    $set('is_active', true);
+                                                    $set('can_access_commercial', false);
+                                                    $set('can_access_planning', true);
+                                                    $set('can_access_crm', false);
+                                                    $set('can_access_finance', false);
+                                                    $set('can_access_hr', false);
+                                                    $set('require_team_goal', false);
+                                                } elseif ($state === 'manager') {
+                                                    $set('is_active', true);
+                                                    $set('can_access_commercial', true);
+                                                    $set('can_access_planning', false);
+                                                    $set('can_access_crm', true);
+                                                    $set('can_access_finance', true);
+                                                    $set('can_access_hr', false);
+                                                    $set('require_team_goal', true);
+                                                } else {
+                                                    $set('is_active', true);
+                                                    $set('can_access_commercial', true);
+                                                    $set('can_access_planning', false);
+                                                    $set('can_access_crm', true);
+                                                    $set('can_access_finance', true);
+                                                    $set('can_access_hr', false);
+                                                    $set('require_team_goal', false);
+                                                }
+                                            })
+                                            ->required(),
+                                        TextInput::make('email')
+                                            ->label('E-mail Corporativo (Login)')
+                                            ->email()
+                                            ->required(fn (Get $get): bool => (bool) $get('is_active'))
+                                            ->unique(ignoreRecord: true)
+                                            ->maxLength(255)
+                                            ->helperText('Obrigatório se o acesso ao sistema estiver ativo.'),
+                                        TextInput::make('password')
+                                            ->label('Senha')
+                                            ->password()
+                                            ->revealable()
+                                            ->dehydrated(fn (?string $state): bool => filled($state))
+                                            ->required(fn (string $operation, Get $get): bool => $operation === 'create' && (bool) $get('is_active'))
+                                            ->helperText('Na edição (ou para colaborador sem acesso), deixe em branco.'),
+                                    ]),
+
+                                Section::make('Permissões por Módulo')
+                                    ->columns(5)
+                                    ->schema([
+                                        Toggle::make('can_access_commercial')
+                                            ->label('Comercial (PIs)')
+                                            ->default(true)
+                                            ->disabled(fn (): bool => ! (auth()->user()?->canAccessCommercial() ?? false))
+                                            ->inline(false),
+                                        Toggle::make('can_access_planning')
+                                            ->label('Planejamento')
+                                            ->default(false)
+                                            ->disabled(fn (): bool => ! (auth()->user()?->canAccessPlanning() ?? false))
+                                            ->inline(false),
+                                        Toggle::make('can_access_crm')
+                                            ->label('CRM')
+                                            ->default(true)
+                                            ->disabled(fn (): bool => ! (auth()->user()?->canAccessCommercial() ?? false))
+                                            ->inline(false),
+                                        Toggle::make('can_access_finance')
+                                            ->label('Meu Financeiro')
+                                            ->default(true)
+                                            ->disabled(fn (): bool => ! (auth()->user()?->canAccessCommercial() ?? false))
+                                            ->inline(false),
+                                        Toggle::make('can_access_hr')
+                                            ->label('Gestão de Pessoas')
+                                            ->default(false)
+                                            ->disabled(fn (): bool => ! (auth()->user()?->canAccessHr() ?? false))
+                                            ->inline(false),
+                                    ]),
+
+                                Section::make('Regra de Meta Comercial (Gerência)')
+                                    ->visible(fn (Get $get): bool => in_array((string) $get('role'), ['manager', 'commercial_admin', 'super_admin', 'admin'], true))
+                                    ->schema([
+                                        Toggle::make('require_team_goal')
+                                            ->label('Só bate meta se toda a equipe bater (100%)')
+                                            ->helperText('Se ativo, este gerente só atinge a meta quando 100% dos executivos vinculados (com meta no mês) baterem suas metas individuais.')
+                                            ->inline(false),
+                                    ]),
+                            ]),
+
+                        Tab::make('Documentos & Anexos')
+                            ->icon('heroicon-o-paper-clip')
+                            ->schema([
+                                Repeater::make('documents')
+                                    ->label('Anexos da Pasta do Colaborador')
+                                    ->relationship('documents')
+                                    ->addActionLabel('Adicionar Documento')
+                                    ->collapsible()
+                                    ->itemLabel(fn (array $state): ?string => ($state['title'] ?? null) ?: 'Novo Documento')
+                                    ->columns(2)
+                                    ->schema([
+                                        Select::make('category')
+                                            ->label('Tipo de Documento')
+                                            ->options(UserDocument::categoryOptions())
+                                            ->default('contrato')
+                                            ->required(),
+                                        TextInput::make('title')
+                                            ->label('Título / Descrição')
+                                            ->placeholder('Ex: Contrato CLT, ASO Admissional, CNH')
+                                            ->required()
+                                            ->maxLength(255),
+                                        DatePicker::make('issue_date')
+                                            ->label('Data de Emissão')
+                                            ->displayFormat('d/m/Y'),
+                                        DatePicker::make('expires_at')
+                                            ->label('Validade (opcional)')
+                                            ->displayFormat('d/m/Y'),
+                                        FileUpload::make('file_path')
+                                            ->label('Arquivo (PDF, Imagem ou DOCX)')
+                                            ->disk('public')
+                                            ->directory('hr/documents')
+                                            ->visibility('public')
+                                            ->maxSize(10240)
+                                            ->openable()
+                                            ->downloadable()
+                                            ->required()
+                                            ->columnSpanFull(),
+                                        Textarea::make('notes')
+                                            ->label('Observações')
+                                            ->rows(2)
+                                            ->columnSpanFull(),
+                                    ]),
+                            ]),
+                    ]),
+            ]);
+    }
+}

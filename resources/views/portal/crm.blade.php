@@ -8,57 +8,7 @@
   <link rel="stylesheet" href="{{ asset('css/pi-crm.css') }}?v={{ filemtime(public_path('css/pi-crm.css')) }}" />
 </head>
 <body>
-  @include('portal.partials.menu-v2-styles')
-<header class="portal-header-v2 no-print">
-    @php
-      $portalLogoUrl = null;
-      foreach (['images/portal-logo.svg', 'images/portal-logo.png', 'images/portal-logo.webp', 'images/portal-logo.jpg'] as $logoCand) {
-          if (is_file(public_path($logoCand))) {
-              $portalLogoUrl = asset($logoCand) . '?v=' . filemtime(public_path($logoCand));
-              break;
-          } elseif (is_file(base_path($logoCand))) {
-              $portalLogoUrl = url($logoCand) . '?v=' . filemtime(base_path($logoCand));
-              break;
-          }
-      }
-    @endphp
-    <div class="portal-bar-main">
-      <a href="{{ route('portal.orders.index') }}" class="portal-brand-slot" title="Portal Comercial — Rede Pampa">
-        @if($portalLogoUrl)
-          <img src="{{ $portalLogoUrl }}" alt="Rede Pampa" class="portal-brand-logo-img" />
-        @else
-          <span class="portal-brand-fallback-badge">RP</span>
-          <span class="portal-brand-fallback-text">
-            <strong>Rede Pampa</strong>
-            <small>Portal Comercial</small>
-          </span>
-        @endif
-      </a>
-
-      <nav class="portal-primary-nav" aria-label="Navegação Principal">
-        <a href="{{ route('portal.orders.index') }}" class="portal-primary-btn">PI (Inclusão/Criação)</a>
-        @if ($user->canAccessPlanning())
-          <a href="{{ route('portal.planning.index') }}" class="portal-primary-btn">Planejamento</a>
-        @endif
-        <a href="{{ route('portal.crm.index') }}" class="portal-primary-btn is-active">CRM</a>
-        <a href="{{ route('portal.orders.index') }}?tab=financeiro" class="portal-primary-btn">Meu Financeiro</a>
-      </nav>
-
-      <div class="portal-user-zone">
-        <div class="portal-user-info">
-          <span class="portal-user-name">{{ $user->name }}</span>
-          <span class="portal-user-role">{{ $isAdmin ? 'Administração' : 'Executivo' }}</span>
-        </div>
-        @if($isAdmin)
-          <a href="/admin" class="portal-util-btn portal-util-admin">Admin</a>
-        @endif
-        <form method="POST" action="{{ route('logout') }}" style="margin:0;">
-          @csrf
-          <button type="submit" class="portal-util-btn portal-util-logout">Sair</button>
-        </form>
-      </div>
-    </div>
-  </header>
+  @include('portal.partials.topbar', ['activeModule' => 'crm'])
 
   <main class="crm-container">
     <div class="crm-subnav no-print">

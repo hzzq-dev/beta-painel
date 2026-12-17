@@ -14,6 +14,8 @@
     clientes: CFG.clientes || [],
     agencias: CFG.agencias || [],
     aproveitamentos: CFG.aproveitamentos || [],
+    tabelasPrecos: CFG.tabelasPrecos || [],
+    conversoesPadrao: CFG.conversoesPadrao || [],
     historico: CFG.historico || [],
     ultimoSequencial: Number(CFG.ultimoSequencial) || 0
   };
@@ -254,6 +256,61 @@
       return found ? `Veículo: ${found.nome}` : 'Veículo (removido)';
     }
     return 'Todos os Veículos';
+  }
+
+  function getTabelasPrecoParaVeiculo(veiculo) {
+    const veiId = veiculo && veiculo.id ? String(veiculo.id) : '';
+    if (!veiId) return [];
+    return (db.tabelasPrecos || []).filter((t) =>
+      String(t.vehicle_id || '') === veiId
+      || (Array.isArray(t.entries) && t.entries.some((e) => String(e.vehicle_id || '') === veiId))
+    );
+  }
+
+  function getPriceEntriesParaVeiculo(veiculo) {
+    const veiId = veiculo && veiculo.id ? String(veiculo.id) : '';
+    if (!veiId) return [];
+    const entries = [];
+    (db.tabelasPrecos || []).forEach((pt) => {
+      (pt.entries || []).forEach((e) => {
+        const effVehId = String(e.vehicle_id || pt.vehicle_id || '');
+        if (effVehId === veiId) {
+          entries.push(e);
+        }
+      });
+    });
+    return entries;
+  }
+
+  function getConversoesParaVeiculo(veiculo) {
+    const pts = getTabelasPrecoParaVeiculo(veiculo);
+    for (const pt of pts) {
+      if (Array.isArray(pt.conversions) && pt.conversions.length) {
+        return pt.conversions;
+      }
+    }
+    const grupo = String(veiculo?.grupo || '').trim().toLowerCase();
+    if (grupo.includes('rádio') || grupo.includes('radio') || grupo.includes('praia') || grupo === 'tv') {
+      return db.conversoesPadrao || [];
+    }
+    return [];
+  }
+
+  function applyDurationToLabel(baseLabel, durLabel) {
+    const base = String(baseLabel || '').trim();
+    const dur = String(durLabel || '').trim();
+    if (!base || !dur || dur === 'custom') return base;
+    if (/30["”]/u.test(base)) {
+      return base.replace(/30["”]/u, dur).slice(0, 120);
+    }
+    if (base.toLowerCase().includes(dur.toLowerCase())) {
+      return base.slice(0, 120);
+    }
+    return `${base} — ${dur}`.slice(0, 120);
+  }
+
+  function fmtFator(mult) {
+    return (Number(mult) || 1).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
   function getAproveitamentosParaVeiculo(veiculo) {
@@ -556,17 +613,70 @@
     }
     container.innerHTML = '';
 
+    const ptEntries = getPriceEntriesParaVeiculo(pi.veiculo);
+    const vehConversoes = getConversoesParaVeiculo(pi.veiculo);
+
     pi.linhas.forEach((l, idx) => {
       if (!l.tipoCobranca) l.tipoCobranca = 'insercao';
       const tipo = l.tipoCobranca;
       const total = calcLineSubtotal(l);
-      const matchAp = apsDisponiveis.find((a) => a.nome === l.aproveitamento);
-      const isCustom = Boolean(l.aproveitamento && !matchAp);
 
-      const apOpts = apsDisponiveis.map((a) => {
+      let matchPt = null;
+      if (l._ptEntryId) {
+        matchPt = ptEntries.find((e) => String(e.id) === String(l._ptEntryId)) || null;
+      }
+      if (!matchPt && l._source !== 'cf' && l.aproveitamento) {
+        matchPt = ptEntries.find((e) => e.label === l.aproveitamento || e.name === l.aproveitamento) || null;
+      }
+      const matchAp = !matchPt ? apsDisponiveis.find((a) => a.nome === l.aproveitamento) : null;
+      const isCustom = Boolean(l.aproveitamento && !matchPt && !matchAp);
+
+      const ptGroupsOrder = [
+        ['avulso', 'Tabela de Preços — Mídia / Comercial Avulso'],
+        ['patrocinio_programa', 'Tabela de Preços — Patrocínios de Programa'],
+        ['patrocinio_quadro', 'Tabela de Preços — Quadros / Produtos / Blitz'],
+        ['rede_especial', 'Tabela de Preços — Pacotes / Especiais'],
+      ];
+
+      let ptOptsHtml = '';
+      ptGroupsOrder.forEach(([gType, gLabel]) => {
+        const items = ptEntries.filter((e) => e.entry_type === gType);
+        if (!items.length) return;
+        const opts = items.map((e) => {
+          const tag = e.tipoCobranca === 'cpm' ? '/CPM' : (e.tipoCobranca === 'pacote' ? ' fechado' : '');
+          const sel = matchPt && String(matchPt.id) === String(e.id) ? 'selected' : '';
+          return `<option value="pt:${e.id}" ${sel}>${esc(e.label)} (${fmtBRL(e.valor)}${tag})</option>`;
+        }).join('');
+        ptOptsHtml += `<optgroup label="${esc(gLabel)}">${opts}</optgroup>`;
+      });
+
+      const cfOptsInner = apsDisponiveis.map((a) => {
         const tag = a.tipoCobranca === 'cpm' ? '/CPM' : (a.tipoCobranca === 'pacote' ? ' fechado' : '');
-        return `<option value="${esc(a.nome)}" ${matchAp && matchAp.nome === a.nome ? 'selected' : ''}>${esc(a.nome)} (${fmtBRL(a.valor)}${tag})</option>`;
+        const sel = matchAp && matchAp.nome === a.nome ? 'selected' : '';
+        return `<option value="cf:${esc(a.nome)}" ${sel}>${esc(a.nome)} (${fmtBRL(a.valor)}${tag})</option>`;
       }).join('');
+
+      const apOpts = ptOptsHtml + (cfOptsInner ? `<optgroup label="Aproveitamentos Comerciais (Cadastro)">${cfOptsInner}</optgroup>` : '');
+
+      const curMult = Number(l._fator) || 1;
+      const curDur = String(l._duracao || '').trim();
+      const matchesConvPreset = !curDur
+        ? Math.abs(curMult - 1) < 0.001
+        : vehConversoes.some((c) => String(c.duration_label) === curDur && Math.abs(Number(c.multiplier) - curMult) < 0.001);
+      const isCustomConv = curDur === 'custom' || !matchesConvPreset;
+
+      const convOpts = `<option value="1|" ${!curDur && !isCustomConv ? 'selected' : ''}>Padrão (1,00x)</option>` +
+        vehConversoes.map((c) => {
+          const val = `${c.multiplier}|${c.duration_label}`;
+          const sel = !isCustomConv && curDur === String(c.duration_label) ? 'selected' : '';
+          return `<option value="${esc(val)}" ${sel}>${esc(c.duration_label)} (${fmtFator(c.multiplier)}x)</option>`;
+        }).join('') +
+        `<option value="custom" ${isCustomConv ? 'selected' : ''}>Outro fator...</option>`;
+
+      const baseRefPrice = Number(l._baseTablePrice ?? l.custoUnitario) || 0;
+      const convHintText = Math.abs(curMult - 1) > 0.0001
+        ? `Base: ${fmtBRL(baseRefPrice)} × ${fmtFator(curMult)} = ${fmtBRL(l.custoUnitario)}`
+        : '';
 
       const priceLabel = tipo === 'cpm'
         ? 'Valor do CPM (R$ / 1.000)'
@@ -655,29 +765,42 @@
           </div>
         </div>
         <div class="peca-collapse-body${isCollapsed ? ' hidden' : ''}">
-          <div class="grid grid-3">
-          <div class="field"><label>Peça</label><input data-lf="${idx}:peca" type="text" value="${esc(l.peca)}" placeholder="Ex: Banner Campanha, Institucional" /></div>
-          <div class="field">
-            <label>Aproveitamento Comercial</label>
-            <select data-ap-sel="${idx}">
-              <option value="">— Selecione —</option>
-              ${apOpts}
-              <option value="__custom__" ${isCustom ? 'selected' : ''}>Personalizado (preencher manualmente)...</option>
-            </select>
-            <input data-lf="${idx}:aproveitamento" data-ap-custom="${idx}" type="text" value="${esc(l.aproveitamento)}" placeholder="Digite o aproveitamento manualmente" class="${isCustom ? '' : 'hidden'}" style="margin-top:4px;" />
+                    <div class="grid grid-3">
+            <div class="field"><label>Peça</label><input data-lf="${idx}:peca" type="text" value="${esc(l.peca)}" placeholder="Ex: Banner Campanha, Institucional" /></div>
+            <div class="field">
+              <label>Tabela de Preços / Aproveitamento</label>
+              <select data-ap-sel="${idx}">
+                <option value="">— Selecione —</option>
+                ${apOpts}
+                <option value="__custom__" ${isCustom ? 'selected' : ''}>Personalizado (preencher manualmente)...</option>
+              </select>
+              <input data-lf="${idx}:aproveitamento" data-ap-custom="${idx}" type="text" value="${esc(l.aproveitamento)}" placeholder="Digite o aproveitamento manualmente" class="${isCustom ? '' : 'hidden'}" style="margin-top:4px;" />
+            </div>
+            <div class="field">
+              <label>Modelo de Cobrança</label>
+              <select data-tipo-sel="${idx}">
+                <option value="insercao" ${tipo === 'insercao' ? 'selected' : ''}>Inserção (Grade de Dias)</option>
+                <option value="cpm" ${tipo === 'cpm' ? 'selected' : ''}>CPM — Digital (1.000 impressões)</option>
+                <option value="pacote" ${tipo === 'pacote' ? 'selected' : ''}>Valor Fechado (Período)</option>
+              </select>
+            </div>
           </div>
-          <div class="field">
-            <label>Modelo de Cobrança</label>
-            <select data-tipo-sel="${idx}">
-              <option value="insercao" ${tipo === 'insercao' ? 'selected' : ''}>Inserção (Grade de Dias)</option>
-              <option value="cpm" ${tipo === 'cpm' ? 'selected' : ''}>CPM — Digital (1.000 impressões)</option>
-              <option value="pacote" ${tipo === 'pacote' ? 'selected' : ''}>Valor Fechado (Período)</option>
-            </select>
+          <div class="grid grid-4" style="margin-top:8px;">
+            <div class="field"><label>Material</label><input data-lf="${idx}:material" type="text" value="${esc(l.material)}" /></div>
+            <div class="field"><label>Colocação</label><input data-lf="${idx}:colocacao" type="text" value="${esc(l.colocacao)}" /></div>
+            <div class="field">
+              <label>Tempo / Secundagem</label>
+              <select data-conv-sel="${idx}">
+                ${convOpts}
+              </select>
+              ${isCustomConv ? `<input type="number" step="0.01" min="0.01" data-conv-custom="${idx}" value="${curMult}" placeholder="Ex: 0.40" style="margin-top:4px;" />` : ''}
+            </div>
+            <div class="field">
+              <label>${priceLabel}</label>
+              <input data-lf="${idx}:custoUnitario" type="number" min="0" step="0.01" value="${l.custoUnitario}" />
+              <div data-conv-hint="${idx}" style="font-size:11px;font-weight:700;color:#1d4ed8;margin-top:2px;min-height:14px;">${esc(convHintText)}</div>
+            </div>
           </div>
-          <div class="field"><label>Material</label><input data-lf="${idx}:material" type="text" value="${esc(l.material)}" /></div>
-          <div class="field"><label>Colocação</label><input data-lf="${idx}:colocacao" type="text" value="${esc(l.colocacao)}" /></div>
-          <div class="field"><label>${priceLabel}</label><input data-lf="${idx}:custoUnitario" type="number" min="0" step="0.01" value="${l.custoUnitario}" /></div>
-        </div>
           ${bottomSection}
         </div>
       `;
@@ -1726,48 +1849,141 @@
       return;
     }
 
+    const convSel = e.target.closest('[data-conv-sel]');
+    if (convSel) {
+      const idx = Number(convSel.dataset.convSel);
+      const l = pi.linhas[idx];
+      if (!l) return;
+      if (l._baseTablePrice === undefined || l._baseTablePrice === null) {
+        l._baseTablePrice = Number(l.custoUnitario) || 0;
+      }
+      if (!l._baseLabel) {
+        l._baseLabel = String(l.aproveitamento || '').trim();
+      }
+      if (convSel.value === 'custom') {
+        l._duracao = 'custom';
+        if (!l._fator || Number(l._fator) <= 0) l._fator = 1;
+      } else {
+        const [multStr, durLabel] = String(convSel.value).split('|');
+        const mult = Number(multStr) || 1;
+        l._fator = mult;
+        l._duracao = durLabel || '';
+        l.custoUnitario = Math.round((Number(l._baseTablePrice) || 0) * mult * 100) / 100;
+        if (l._baseLabel) {
+          l.aproveitamento = durLabel ? applyDurationToLabel(l._baseLabel, durLabel) : l._baseLabel;
+        }
+      }
+      renderLinhas();
+      renderPreview();
+      return;
+    }
+
     const sel = e.target.closest('[data-ap-sel]');
     if (!sel) return;
     const idx = Number(sel.dataset.apSel);
     const val = sel.value;
     const customInput = $('edLinhasContainer').querySelector(`[data-ap-custom="${idx}"]`);
+    const l = pi.linhas[idx];
+    if (!l) return;
+
     if (val === '__custom__') {
+      l._ptEntryId = null;
+      l._source = 'custom';
+      l._baseLabel = l.aproveitamento || '';
       if (customInput) { customInput.classList.remove('hidden'); customInput.focus(); }
-    } else {
-      if (customInput) customInput.classList.add('hidden');
-      const l = pi.linhas[idx];
-      l.aproveitamento = val;
-      const apsDisponiveis = getAproveitamentosParaVeiculo(pi.veiculo);
-      const found = apsDisponiveis.find((a) => a.nome === val) || db.aproveitamentos.find((a) => a.nome === val);
-      if (found) {
-        if (found.valor > 0) l.custoUnitario = found.valor;
-        l.tipoCobranca = found.tipoCobranca || 'insercao';
-        if (l.tipoCobranca !== 'insercao') {
-          const range = defaultMonthRange();
-          if (!l.dataInicio) l.dataInicio = pi.inicio || range.start;
-          if (!l.dataFim) l.dataFim = pi.termino || range.end;
-          if (l.tipoCobranca === 'cpm' && (!l.impressoes || Number(l.impressoes) === 0)) {
-            l.impressoes = 100000;
-          }
+      return;
+    }
+
+    if (customInput) customInput.classList.add('hidden');
+    l._duracao = '';
+    l._fator = 1;
+
+    if (val.startsWith('pt:')) {
+      const entryId = val.slice(3);
+      const ptEntries = getPriceEntriesParaVeiculo(pi.veiculo);
+      const entry = ptEntries.find((en) => String(en.id) === String(entryId));
+      if (entry) {
+        l._source = 'pt';
+        l._ptEntryId = entry.id;
+        l._baseLabel = entry.label;
+        l._baseTablePrice = Number(entry.valor) || 0;
+        l.aproveitamento = entry.label;
+        l.custoUnitario = Number(entry.valor) || 0;
+        l.tipoCobranca = entry.tipoCobranca || 'insercao';
+        if (entry.time_slot) {
+          l.colocacao = entry.time_slot;
         }
       }
-      syncDatesFromLines();
-      renderLinhas();
-      renderPreview();
+    } else {
+      const cfName = val.startsWith('cf:') ? val.slice(3) : val;
+      l._source = 'cf';
+      l._ptEntryId = null;
+      l._baseLabel = cfName;
+      l.aproveitamento = cfName;
+      const apsDisponiveis = getAproveitamentosParaVeiculo(pi.veiculo);
+      const found = apsDisponiveis.find((a) => a.nome === cfName) || db.aproveitamentos.find((a) => a.nome === cfName);
+      if (found) {
+        if (found.valor > 0) l.custoUnitario = found.valor;
+        l._baseTablePrice = Number(found.valor) || 0;
+        l.tipoCobranca = found.tipoCobranca || 'insercao';
+      }
     }
+
+    if (l.tipoCobranca !== 'insercao') {
+      const range = defaultMonthRange();
+      if (!l.dataInicio) l.dataInicio = pi.inicio || range.start;
+      if (!l.dataFim) l.dataFim = pi.termino || range.end;
+      if (l.tipoCobranca === 'cpm' && (!l.impressoes || Number(l.impressoes) === 0)) {
+        l.impressoes = 100000;
+      }
+    }
+    syncDatesFromLines();
+    renderLinhas();
+    renderPreview();
   });
 
   $('edLinhasContainer').addEventListener('input', (e) => {
+    const convCust = e.target.closest('[data-conv-custom]');
+    if (convCust) {
+      const idx = Number(convCust.dataset.convCustom);
+      const l = pi.linhas[idx];
+      if (!l) return;
+      const mult = Math.max(0.01, Number(convCust.value) || 1);
+      if (l._baseTablePrice === undefined || l._baseTablePrice === null) {
+        l._baseTablePrice = Number(l.custoUnitario) || 0;
+      }
+      l._fator = mult;
+      l.custoUnitario = Math.round((Number(l._baseTablePrice) || 0) * mult * 100) / 100;
+      const priceInp = $('edLinhasContainer').querySelector(`[data-lf="${idx}:custoUnitario"]`);
+      if (priceInp) priceInp.value = l.custoUnitario;
+      const hintEl = $('edLinhasContainer').querySelector(`[data-conv-hint="${idx}"]`);
+      if (hintEl) {
+        hintEl.textContent = Math.abs(mult - 1) > 0.0001
+          ? `Base: ${fmtBRL(l._baseTablePrice)} × ${fmtFator(mult)} = ${fmtBRL(l.custoUnitario)}`
+          : '';
+      }
+      updateLineSummaryBadge(idx);
+      renderPreview();
+      return;
+    }
+
     const inp = e.target.closest('[data-lf]');
     if (!inp) return;
     const [iStr, field] = inp.dataset.lf.split(':');
     const idx = Number(iStr);
     if (field === 'custoUnitario') {
-      pi.linhas[idx][field] = Number(inp.value) || 0;
+      const v = Number(inp.value) || 0;
+      pi.linhas[idx][field] = v;
+      if (Math.abs((Number(pi.linhas[idx]._fator) || 1) - 1) < 0.0001) {
+        pi.linhas[idx]._baseTablePrice = v;
+      }
     } else if (field === 'impressoes') {
       pi.linhas[idx][field] = Math.max(0, parseInt(inp.value, 10) || 0);
     } else {
       pi.linhas[idx][field] = inp.value;
+      if (field === 'aproveitamento') {
+        pi.linhas[idx]._baseLabel = inp.value;
+      }
     }
     if (field === 'dataInicio' || field === 'dataFim') {
       syncDatesFromLines();

@@ -13,7 +13,8 @@ class PortalAuthController extends Controller
     {
         if (Auth::check()) {
             $u = Auth::user();
-            return redirect()->route(($u && ! $u->canAccessCommercial() && $u->canAccessPlanning()) ? 'portal.planning.index' : 'portal.orders.index');
+
+            return redirect($u && method_exists($u, 'defaultHomeUrl') ? $u->defaultHomeUrl() : route('portal.orders.index'));
         }
 
         return view('portal.login');
@@ -34,7 +35,8 @@ class PortalAuthController extends Controller
             $request->session()->regenerate();
 
             $u = Auth::user();
-            $defaultRoute = ($u && ! $u->canAccessCommercial() && $u->canAccessPlanning()) ? route('portal.planning.index') : route('portal.orders.index');
+            $defaultRoute = $u && method_exists($u, 'defaultHomeUrl') ? $u->defaultHomeUrl() : route('portal.orders.index');
+
             return redirect()->intended($defaultRoute);
         }
 

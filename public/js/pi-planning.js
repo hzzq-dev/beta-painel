@@ -290,6 +290,14 @@
     $('selectedCountLabel').textContent = `${(state.current?.products || []).length} produto(s)`;
   }
 
+  const openDelivProducts = new WeakSet();
+  if (!document.getElementById('deliv-accordion-style')) {
+    const st = document.createElement('style');
+    st.id = 'deliv-accordion-style';
+    st.textContent = 'summary[data-deliv-summary]::-webkit-details-marker { display: none; }';
+    document.head.appendChild(st);
+  }
+
   function renderSelectedProducts() {
     const box = $('selectedProductsContainer');
     const list = state.current?.products || [];
@@ -302,7 +310,10 @@
     box.innerHTML = list.map((p, idx) => {
       const calc = calcProductSubtotal(p);
       const vehName = p.vehicle?.name || getVehicleById(p.vehicle_id)?.name || 'Multi-veículo';
-      const itemsHtml = (p.items || []).map((it, iIdx) => `
+      const itemsArr = Array.isArray(p.items) ? p.items : [];
+      const selectedItemsCount = itemsArr.filter((it) => Boolean(it.is_selected)).length;
+      const isDelivOpen = openDelivProducts.has(p);
+      const itemsHtml = itemsArr.map((it, iIdx) => `
         <div class="deliv-row">
           <input type="checkbox" data-pidx="${idx}" data-iidx="${iIdx}" data-ifield="is_selected" ${it.is_selected ? 'checked' : ''} />
           <input type="number" step="1" min="0" class="p-input" style="padding:4px 6px;font-size:12px;" data-pidx="${idx}" data-iidx="${iIdx}" data-ifield="quantity" value="${esc(it.quantity)}" />
@@ -354,7 +365,18 @@
             </div>
           </div>
 
-          ${itemsHtml ? `<div style="margin:8px 0;"><div class="p-label">Entregas / Aproveitamento</div>${itemsHtml}</div>` : ''}
+          ${itemsHtml ? `
+            <details class="deliv-accordion" data-pidx="${idx}" ${isDelivOpen ? 'open' : ''} style="margin:8px 0;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;padding:7px 10px;">
+              <summary data-deliv-summary="${idx}" style="list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;user-select:none;">
+                <span style="display:inline-flex;align-items:center;gap:6px;">
+                  <span class="deliv-acc-arrow" style="font-size:10px;color:#475569;transition:transform .15s;display:inline-block;${isDelivOpen ? 'transform:rotate(90deg);' : ''}">&#9654;</span>
+                  <span class="p-label" style="margin:0;">Entregas / Aproveitamento</span>
+                </span>
+                <span style="font-size:11px;font-weight:700;color:#1e293b;background:#e2e8f0;padding:2px 8px;border-radius:999px;">${selectedItemsCount} de ${itemsArr.length} selecionados</span>
+              </summary>
+              <div style="margin-top:8px;">${itemsHtml}</div>
+            </details>
+          ` : ''}
           ${modsHtml ? `<div style="margin:8px 0;"><div class="p-label">Modificadores (Adicionais / Descontos)</div><div>${modsHtml}</div></div>` : ''}
 
           <div style="margin-top:6px;">
@@ -396,11 +418,15 @@
       const refImgs = Array.isArray(p.reference_images) && p.reference_images.length
         ? p.reference_images
         : (Array.isArray(cat?.reference_images) ? cat.reference_images : []);
+      const previewSlides = Array.isArray(p.preview_slides) && p.preview_slides.length
+        ? p.preview_slides
+        : (Array.isArray(cat?.preview_slides) && cat.preview_slides.length ? cat.preview_slides : []);
       const readySlides = getReadySlidesFor(p);
+      const effectiveSlides = readySlides.length ? readySlides : previewSlides;
 
-      if (readySlides.length) {
+      if (effectiveSlides.length) {
         const prodKey = p.plan_product_id || `idx${idx}`;
-        readySlides.forEach((rs, sIdx) => {
+        effectiveSlides.forEach((rs, sIdx) => {
           const previewImg = rs.preview_image
             || (Array.isArray(rs.photos) && rs.photos[0] ? rs.photos[0] : null)
             || rs.background_image
@@ -1102,11 +1128,41 @@
     iframe.src = `${baseUrl}${sep}mode=proposal&_t=${Date.now()}`;
   }
 
+    async function openProposalInOnlyOffice() {
+    const btn = $('btnOpenProposalOnlyOffice');
+    const baseUrl = btn?.dataset?.baseUrl || '/planejamento/onlyoffice/propostas';
+    let tab = null;
+    try {
+      if (btn) btn.disabled = true;
+      if (!state.current?.id) {
+        tab = window.open('about:blank', '_blank');
+        await saveCurrentProposal(false);
+      }
+      const id = state.current?.id;
+      if (!id) {
+        if (tab) tab.close();
+        alert('Salve a proposta primeiro para abrir no ONLYOFFICE.');
+        return;
+      }
+      const targetUrl = `${baseUrl}/${id}`;
+      if (tab) {
+        tab.location.href = targetUrl;
+      } else {
+        window.open(targetUrl, '_blank');
+      }
+    } catch (err) {
+      if (tab) tab.close();
+      alert(err?.message || 'Não foi possível salvar a proposta antes de abrir o ONLYOFFICE.');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function openSlideEditor(idx) {
     const slide = state.current?.custom_slides?.[idx];
     if (!slide) return;
     if (isStudioEditableSlide(slide)) {
-      openProposalStudioModal(idx);
+      openProposalInOnlyOffice();
       return;
     }
     $('seUid').value = slide.uid;
@@ -1349,8 +1405,13 @@
         `<option value="${u.id}">${esc(u.name)}</option>`
       ).join('');
 
-      if (CFG.initialProposalId) {
-        const found = state.proposals.find((p) => String(p.id) === String(CFG.initialProposalId));
+      const urlProposalId = new URLSearchParams(window.location.search).get('proposal_id');
+      let storedProposalId = null;
+      try { storedProposalId = sessionStorage.getItem('pi_last_proposal_id'); } catch (e) {}
+      const targetProposalId = CFG.initialProposalId || urlProposalId || storedProposalId;
+
+      if (targetProposalId) {
+        const found = state.proposals.find((p) => String(p.id) === String(targetProposalId));
         state.current = found ? JSON.parse(JSON.stringify(found)) : blankProposal();
       } else {
         state.current = blankProposal();
@@ -1826,6 +1887,10 @@
   // ensureSaveReadySlidesButton(); // Removido da tela do executivo para proteger o plano cadastrado
   $('btnOpenProposalStudio')?.addEventListener('click', () => {
     openProposalStudioModal(0);
+  });
+
+  $('btnOpenProposalOnlyOffice')?.addEventListener('click', () => {
+    openProposalInOnlyOffice();
   });
 
   $('btnSaveProposal').addEventListener('click', async () => {

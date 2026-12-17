@@ -22,6 +22,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        \Illuminate\Support\Facades\Route::pushMiddlewareToGroup('web', \App\Http\Middleware\EnsureModuleEnabled::class);
         InsertionOrder::observe(InsertionOrderObserver::class);
         MailSetting::applyRuntimeConfig();
         //

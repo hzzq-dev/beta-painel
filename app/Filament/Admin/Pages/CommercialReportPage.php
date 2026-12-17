@@ -22,7 +22,11 @@ class CommercialReportPage extends Page
     {
         $user = auth()->user();
 
-        return $user && (method_exists($user, 'canAccessCommercial') && $user->canAccessCommercial());
+        if (! $user || ! method_exists($user, 'hasPermission')) {
+            return false;
+        }
+
+        return \App\Models\ModuleSetting::isEnabled('admin_commercial') && $user->hasPermission('admin_commercial');
     }
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-presentation-chart-line';
 

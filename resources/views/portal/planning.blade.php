@@ -213,64 +213,14 @@
   </style>
 </head>
 <body>
+  @php
+    $canCom = isset($user) && $user ? $user->canAccessCommercial() : (auth()->user()?->canAccessCommercial() ?? false);
+  @endphp
   @include('portal.partials.menu-v2-styles')
   <header class="portal-header-v2 no-print">
-    @php
-      $portalLogoUrl = null;
-      foreach (['images/portal-logo.svg', 'images/portal-logo.png', 'images/portal-logo.webp', 'images/portal-logo.jpg'] as $logoCand) {
-          if (is_file(public_path($logoCand))) {
-              $portalLogoUrl = asset($logoCand) . '?v=' . filemtime(public_path($logoCand));
-              break;
-          } elseif (is_file(base_path($logoCand))) {
-              $portalLogoUrl = url($logoCand) . '?v=' . filemtime(base_path($logoCand));
-              break;
-          }
-      }
-      $canCom = $user->canAccessCommercial();
-      $canCrm = $user->canAccessCrm();
-      $canFin = $user->canAccessFinance();
-    @endphp
-    <div class="portal-bar-main">
-      <a href="{{ $canCom ? route('portal.orders.index') : route('portal.planning.index') }}" class="portal-brand-slot" title="Portal Rede Pampa">
-        @if($portalLogoUrl)
-          <img src="{{ $portalLogoUrl }}" alt="Rede Pampa" class="portal-brand-logo-img" />
-        @else
-          <span class="portal-brand-fallback-badge">RP</span>
-          <span class="portal-brand-fallback-text">
-            <strong>Rede Pampa</strong>
-            <small>Planejamento</small>
-          </span>
-        @endif
-      </a>
-
-      <nav class="portal-primary-nav" aria-label="Navegação Principal">
-        @if ($canCom)
-          <a href="{{ route('portal.orders.index') }}" class="portal-primary-btn">PI (Inclusão/Criação)</a>
-        @endif
-        <a href="{{ route('portal.planning.index') }}" class="portal-primary-btn is-active">Planejamento</a>
-        @if ($canCrm)
-          <a href="{{ route('portal.crm.index') }}" class="portal-primary-btn">CRM</a>
-        @endif
-        @if ($canFin)
-          <a href="{{ route('portal.orders.index') }}?tab=financeiro" class="portal-primary-btn">Meu Financeiro</a>
-        @endif
-      </nav>
-
-      <div class="portal-user-zone">
-        <div class="portal-user-info">
-          <span class="portal-user-name">{{ $user->name }}</span>
-          <span class="portal-user-role">{{ $isAdmin ? 'Administração' : 'Comercial / Planejamento' }}</span>
-        </div>
-        @if($isAdmin)
-          <a href="/admin" class="portal-util-btn portal-util-admin">Admin</a>
-        @endif
-        <form method="POST" action="{{ route('logout') }}" style="margin:0;">
-          @csrf
-          <button type="submit" class="portal-util-btn portal-util-logout">Sair</button>
-        </form>
-      </div>
-    </div>
+  @include('portal.partials.topbar-main', ['activeModule' => 'planning'])
   </header>
+  @include('portal.partials.planning-subnav')
 
   <div class="plan-shell">
     <div class="plan-topbar">
@@ -551,7 +501,8 @@
               <button type="button" id="btnSyncStoryboard" class="btn-p btn-sm btn-outline" style="display:none;">Sincronizar Textos</button>
               <button type="button" id="btnAddCustomSlide" class="btn-p btn-sm btn-blue" style="display:none;">+ Nova Lâmina Extra</button>
               <label class="btn-p btn-sm btn-outline" style="display:none;" title="Enviar um .pptx para extrair lâminas editáveis">Importar .PPTX <input type="file" id="inputImportPptx" accept=".pptx" style="display:none;" /></label>
-              <button type="button" id="btnOpenProposalStudio" class="btn-p btn-sm btn-blue">Abrir no Estúdio</button>
+              <button type="button" id="btnOpenProposalOnlyOffice" class="btn-p btn-sm btn-blue" data-base-url="{{ url('/planejamento/onlyoffice/propostas') }}">Editar no ONLYOFFICE</button>
+              <button type="button" id="btnOpenProposalStudio" class="btn-p btn-sm btn-outline">Estúdio (legado)</button>
             </div>
           </div>
           <div style="font-size:12px;color:var(--muted);margin-bottom:12px;">
