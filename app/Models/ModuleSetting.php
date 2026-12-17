@@ -62,6 +62,12 @@ class ModuleSetting extends Model
             'portal_logo_path' => null,
             'portal_brand_name' => 'Rede Pampa',
             'portal_brand_subtitle' => 'Portal Comercial',
+            'pwa_app_name' => null,
+            'pwa_short_name' => null,
+            'pwa_icon_path' => null,
+            'pwa_theme_color' => '#0f172a',
+            'pwa_icon_bg_color' => 'auto',
+            'pwa_start_url' => '/',
         ];
     }
 

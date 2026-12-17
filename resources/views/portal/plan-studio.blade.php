@@ -9,6 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;500;600;700&family=Carlito:wght@400;700&family=Inter:wght@400;500;600;700;800&family=Lato:wght@400;700&family=Montserrat:wght@400;500;600;700;800&family=Open+Sans:wght@400;500;600;700;800&family=Oswald:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Roboto:wght@400;500;700&family=Roboto+Condensed:wght@400;500;700&family=Tinos:wght@400;700&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
   <link rel="stylesheet" href="{{ asset('css/plan-studio.css') }}?v={{ filemtime(public_path('css/plan-studio.css')) }}" />
+  @include('portal.partials.pwa-head')
 </head>
 <body>
   <header class="topbar">

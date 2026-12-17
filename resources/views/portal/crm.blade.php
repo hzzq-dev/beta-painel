@@ -6,6 +6,7 @@
   <meta name="csrf-token" content="{{ csrf_token() }}" />
   <title>CRM Comercial — Rede Pampa</title>
   <link rel="stylesheet" href="{{ asset('css/pi-crm.css') }}?v={{ filemtime(public_path('css/pi-crm.css')) }}" />
+  @include('portal.partials.pwa-head')
 </head>
 <body>
   @include('portal.partials.topbar', ['activeModule' => 'crm'])

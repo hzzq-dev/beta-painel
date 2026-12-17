@@ -211,6 +211,7 @@
       border-radius: 999px; width: 22px; height: 22px; font-weight: 800; cursor: pointer; font-size: 12px;
     }
   </style>
+  @include('portal.partials.pwa-head')
 </head>
 <body>
   @php

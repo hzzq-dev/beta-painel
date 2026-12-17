@@ -6,6 +6,7 @@
   <meta name="csrf-token" content="{{ csrf_token() }}" />
   <title>Gerador de PI — Rede Pampa</title>
   <link rel="stylesheet" href="{{ asset('css/pi-portal.css?v=1797016191') }}?v=1796923460" />
+  @include('portal.partials.pwa-head')
 </head>
 <body>
 @php

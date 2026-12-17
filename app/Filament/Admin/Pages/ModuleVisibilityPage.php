@@ -76,6 +76,59 @@ class ModuleVisibilityPage extends Page
                             ->columnSpanFull(),
                     ]),
 
+                Section::make('Aplicativo Instalável (PWA — PC / Celular)')
+                    ->description('Personaliza o ícone, o nome e a tela inicial do aplicativo instalado nos computadores. Ao salvar, os ícones e o manifest.json são atualizados automaticamente.')
+                    ->columns(2)
+                    ->schema([
+                        FileUpload::make('pwa_icon_path')
+                            ->label('Ícone do Aplicativo (opcional — formato quadrado)')
+                            ->disk('public')
+                            ->directory('branding')
+                            ->visibility('public')
+                            ->acceptedFileTypes(['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'])
+                            ->maxSize(4096)
+                            ->imagePreviewHeight('70')
+                            ->openable()
+                            ->downloadable()
+                            ->helperText('Recomendado: PNG quadrado 512x512px. Se deixar vazio, usa automaticamente o Logo Principal acima.')
+                            ->columnSpanFull(),
+                        TextInput::make('pwa_app_name')
+                            ->label('Nome Completo do Aplicativo')
+                            ->maxLength(90)
+                            ->placeholder('Ex: Rede Pampa — Portal Comercial')
+                            ->helperText('Vazio = usa Nome da Marca + Subtítulo.'),
+                        TextInput::make('pwa_short_name')
+                            ->label('Nome Curto (abaixo do ícone no PC)')
+                            ->maxLength(32)
+                            ->placeholder('Ex: Rede Pampa')
+                            ->helperText('Vazio = usa Nome da Marca.'),
+                        \Filament\Forms\Components\Select::make('pwa_start_url')
+                            ->label('Tela Inicial ao Abrir o App')
+                            ->options([
+                                '/' => 'Tela Inicial (PI / Portal)',
+                                '/planejamento' => 'Planejamento',
+                                '/planejamento/precificacao' => 'Planejamento → Precificação (Excel)',
+                                '/rateios' => 'Gestão de Rateio',
+                                '/crm' => 'CRM',
+                            ])
+                            ->default('/'),
+                        \Filament\Forms\Components\Select::make('pwa_icon_bg_color')
+                            ->label('Cor de Fundo do Ícone')
+                            ->options([
+                                'auto' => 'Automático (detecta conforme o logo)',
+                                '#0f172a' => 'Azul Marinho Escuro (#0f172a)',
+                                '#ffffff' => 'Branco (#ffffff)',
+                                '#000000' => 'Preto (#000000)',
+                                '#1d4ed8' => 'Azul (#1d4ed8)',
+                            ])
+                            ->default('auto'),
+                        TextInput::make('pwa_theme_color')
+                            ->label('Cor da Barra Superior da Janela (Hex)')
+                            ->maxLength(7)
+                            ->placeholder('#0f172a')
+                            ->default('#0f172a'),
+                    ]),
+
                 Section::make('Módulos Principais do Portal')
                     ->description('Controla os botões da barra superior unificada do Portal e o acesso aos respectivos módulos.')
                     ->columns(2)
@@ -159,6 +212,7 @@ class ModuleVisibilityPage extends Page
     {
         $state = $this->form->getState();
         ModuleSetting::setStates($state, auth()->id());
+        try { \App\Services\PwaAssetBuilder::rebuild(); } catch (\Throwable) {}
 
         Notification::make()
             ->title('Configurações de logo, módulos e menus salvas com sucesso.')

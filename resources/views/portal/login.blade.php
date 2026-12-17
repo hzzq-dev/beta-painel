@@ -100,6 +100,7 @@
             margin-top: 22px;
         }
     </style>
+  @include('portal.partials.pwa-head')
 </head>
 <body>
     <div class="card">

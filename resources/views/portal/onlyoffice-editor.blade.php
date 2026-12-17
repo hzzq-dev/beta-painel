@@ -24,6 +24,7 @@
         .oo-card p { margin: 0 0 16px; font-size: 14px; color: #cbd5e1; line-height: 1.5; }
         .oo-input { width: 100%; padding: 10px; border-radius: 8px; border: 1px dashed #475569; background: #0f172a; color: #e2e8f0; margin-bottom: 14px; }
     </style>
+  @include('portal.partials.pwa-head')
 </head>
 <body>
     <header class="oo-topbar">

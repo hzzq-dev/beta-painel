@@ -83,6 +83,7 @@
 
     .toast-box { position: fixed; bottom: 18px; right: 18px; background: #0f172a; color: #fff; padding: 10px 15px; border-radius: 9px; font-size: 12.5px; font-weight: 600; box-shadow: 0 10px 25px rgba(0,0,0,.22); z-index: 99; display: none; }
   </style>
+  @include('portal.partials.pwa-head')
 </head>
 <body>
 @php

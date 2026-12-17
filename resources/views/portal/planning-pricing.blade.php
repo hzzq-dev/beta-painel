@@ -67,6 +67,7 @@
     .prc-toast.is-err { background: #b91c1c; }
     .prc-toast.is-ok { background: #15803d; }
   </style>
+  @include('portal.partials.pwa-head')
 </head>
 <body>
   @include('portal.partials.menu-v2-styles')

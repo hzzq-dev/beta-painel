@@ -102,6 +102,7 @@
         .badge-cancelled { background: #fee2e2; color: #991b1b; }
     </style>
     @stack('styles')
+  @include('portal.partials.pwa-head')
 </head>
 <body>
     <header class="topbar">

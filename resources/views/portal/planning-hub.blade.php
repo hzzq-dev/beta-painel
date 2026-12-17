@@ -131,6 +131,7 @@
       color: #64748b;
     }
   </style>
+  @include('portal.partials.pwa-head')
 </head>
 <body>
   @include('portal.partials.menu-v2-styles')
