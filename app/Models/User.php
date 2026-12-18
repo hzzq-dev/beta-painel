@@ -253,6 +253,11 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasPermission('portal_crm');
     }
 
+    public function canAccessOpec(): bool
+    {
+        return $this->hasPermission('portal_opec');
+    }
+
     public function canAccessFinance(): bool
     {
         return $this->hasPermission('portal_finance');
@@ -276,6 +281,9 @@ class User extends Authenticatable implements FilamentUser
         }
         if (ModuleSetting::isEnabled('module_crm') && $this->canAccessCrm()) {
             return route('portal.crm.index');
+        }
+        if (ModuleSetting::isEnabled('module_opec') && $this->canAccessOpec()) {
+            return route('portal.opec.index');
         }
         if ($this->canAccessAdminPanel()) {
             return url('/admin');

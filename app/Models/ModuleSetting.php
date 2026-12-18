@@ -37,8 +37,11 @@ class ModuleSetting extends Model
             'portal_planning_proposal_generator' => false,
             'portal_planning_studio' => true,
             'portal_planning_pricing' => true,
+            'portal_planning_annual' => true,
             'module_allocations' => true,
             'module_crm' => true,
+            'module_opec' => true,
+            'portal_opec_editais' => true,
             'module_finance' => true,
 
             // Menus do Painel Admin (controle granular)

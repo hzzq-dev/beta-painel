@@ -98,6 +98,7 @@ class ClientForm
                                 'PR' => 'PR', 'PE' => 'PE', 'PI' => 'PI', 'RJ' => 'RJ', 'RN' => 'RN',
                                 'RS' => 'RS', 'RO' => 'RO', 'RR' => 'RR', 'SC' => 'SC', 'SP' => 'SP',
                                 'SE' => 'SE', 'TO' => 'TO',
+                                'EXT' => 'EXT (Exterior)',
                             ]),
                         Textarea::make('notes')
                             ->label('Observações')

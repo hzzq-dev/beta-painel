@@ -1,0 +1,50 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\ModuleSetting;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class PortalOpecController extends Controller
+{
+    private function authorizeOpec(?User $user): void
+    {
+        abort_unless($user && method_exists($user, 'canAccessOpec') && $user->canAccessOpec(), 403);
+        if (ModuleSetting::isEnabled('block_hidden_module_routes', true)) {
+            abort_unless(ModuleSetting::isEnabled('module_opec', true), 403);
+        }
+    }
+
+    public function index(Request $request): View|RedirectResponse
+    {
+        $user = $request->user();
+        $this->authorizeOpec($user);
+
+        if (ModuleSetting::isEnabled('portal_opec_editais', true)) {
+            return redirect()->route('portal.opec.editais');
+        }
+
+        return view('portal.opec-hub', [
+            'user' => $user,
+            'activeSection' => 'hub',
+        ]);
+    }
+
+    public function editais(Request $request): View
+    {
+        $user = $request->user();
+        $this->authorizeOpec($user);
+
+        if (ModuleSetting::isEnabled('block_hidden_module_routes', true)) {
+            abort_unless(ModuleSetting::isEnabled('portal_opec_editais', true), 403);
+        }
+
+        return view('portal.opec-editais', [
+            'user' => $user,
+            'activeSection' => 'editais',
+        ]);
+    }
+}

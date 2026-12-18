@@ -112,3 +112,21 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/api/portal/planning/precificacao/{pricingPlan}', [\App\Http\Controllers\PortalPricingController::class, 'destroy'])->name('portal.pricing.api.delete');
     Route::get('/planejamento/precificacao/{pricingPlan}/excel', [\App\Http\Controllers\PortalPricingController::class, 'exportExcel'])->name('portal.pricing.excel');
 });
+
+Route::middleware(['auth'])->group(function () {
+    Route::get('/opec', [\App\Http\Controllers\PortalOpecController::class, 'index'])->name('portal.opec.index');
+    Route::get('/opec/editais', [\App\Http\Controllers\PortalOpecController::class, 'editais'])->name('portal.opec.editais');
+    Route::get('/api/portal/opec/bootstrap', [\App\Http\Controllers\PortalOpecController::class, 'bootstrap'])->name('portal.opec.api.bootstrap');
+    Route::post('/api/portal/opec/editais', [\App\Http\Controllers\PortalOpecController::class, 'saveEdital'])->name('portal.opec.api.editais.save');
+    Route::post('/api/portal/opec/editais/{opecEdital}/duplicar', [\App\Http\Controllers\PortalOpecController::class, 'duplicateEdital'])->name('portal.opec.api.editais.duplicate');
+    Route::delete('/api/portal/opec/editais/{opecEdital}', [\App\Http\Controllers\PortalOpecController::class, 'destroyEdital'])->name('portal.opec.api.editais.delete');
+    Route::post('/api/portal/opec/calhaus/lote', [\App\Http\Controllers\PortalOpecController::class, 'uploadCalhaus'])->name('portal.opec.api.calhaus.upload');
+    Route::patch('/api/portal/opec/calhaus/{opecCalhau}', [\App\Http\Controllers\PortalOpecController::class, 'updateCalhau'])->name('portal.opec.api.calhaus.update');
+    Route::delete('/api/portal/opec/calhaus/{opecCalhau}', [\App\Http\Controllers\PortalOpecController::class, 'destroyCalhau'])->name('portal.opec.api.calhaus.delete');
+});
+
+Route::middleware(['auth'])->group(function () {
+    Route::get('/planejamento/anual', [\App\Http\Controllers\PortalAnnualPlanningController::class, 'index'])->name('portal.planning.annual');
+    Route::get('/api/portal/planejamento/anual/dados', [\App\Http\Controllers\PortalAnnualPlanningController::class, 'data'])->name('portal.planning.annual.data');
+    Route::post('/api/portal/planejamento/anual/salvar', [\App\Http\Controllers\PortalAnnualPlanningController::class, 'savePlan'])->name('portal.planning.annual.save');
+});

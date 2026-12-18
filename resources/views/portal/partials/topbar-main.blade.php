@@ -12,6 +12,7 @@
   $canPlanning = \App\Models\ModuleSetting::isEnabled('module_planning') && $topUser && $topUser->canAccessPlanning();
   $canAlloc = \App\Models\ModuleSetting::isEnabled('module_allocations') && $topUser && (! method_exists($topUser, 'canAccessAllocations') || $topUser->canAccessAllocations());
   $canCrm = \App\Models\ModuleSetting::isEnabled('module_crm') && $topUser && $topUser->canAccessCrm();
+  $canOpec = \App\Models\ModuleSetting::isEnabled('module_opec') && $topUser && method_exists($topUser, 'canAccessOpec') && $topUser->canAccessOpec();
   $canFinance = \App\Models\ModuleSetting::isEnabled('module_finance') && $topUser && $topUser->canAccessFinance();
 
   $homeUrl = $topUser && method_exists($topUser, 'defaultHomeUrl')
@@ -84,6 +85,10 @@
 
     @if($canCrm)
       <a href="{{ route('portal.crm.index') }}" class="portal-primary-btn {{ $activeMod === 'crm' ? 'is-active' : '' }}">CRM</a>
+    @endif
+
+    @if($canOpec)
+      <a href="{{ route('portal.opec.index') }}" class="portal-primary-btn {{ $activeMod === 'opec' ? 'is-active' : '' }}">OPEC</a>
     @endif
 
     @if($canFinance)

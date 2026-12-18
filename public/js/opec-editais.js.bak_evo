@@ -1,0 +1,645 @@
+(() => {
+  const COLUMN_WIDTHS_CM = {
+    1: 5.71,
+    2: 12.52,
+    3: 19.31,
+    4: 26.10,
+    9: 54.00
+  };
+
+  const MIN_HEIGHT_CM = 4.0;
+  const MAX_HEIGHT_CM = 36.0;
+  const MIN_FONT_PT = 8.0;
+
+  const DEFAULT_CREST_SVG = `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+      <defs>
+        <linearGradient id="gGold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#facc15"/>
+          <stop offset="100%" stop-color="#ca8a04"/>
+        </linearGradient>
+      </defs>
+      <polygon points="100,10 123,70 188,70 135,108 155,170 100,132 45,170 65,108 12,70 77,70"
+               fill="#15803d" stroke="#eab308" stroke-width="6" stroke-linejoin="round"/>
+      <rect x="96" y="130" width="8" height="46" rx="2" fill="#dc2626"/>
+      <rect x="84" y="142" width="32" height="6" rx="2" fill="url(#gGold)"/>
+      <path d="M52,152 C28,128 24,84 48,54" fill="none" stroke="#166534" stroke-width="7" stroke-linecap="round"/>
+      <path d="M148,152 C172,128 176,84 152,54" fill="none" stroke="#166534" stroke-width="7" stroke-linecap="round"/>
+      <circle cx="100" cy="96" r="34" fill="#1d4ed8" stroke="#facc15" stroke-width="5"/>
+      <g fill="#ffffff">
+        <circle cx="100" cy="78" r="3.2"/>
+        <circle cx="100" cy="112" r="3.8"/>
+        <circle cx="85" cy="94" r="3"/>
+        <circle cx="115" cy="92" r="3"/>
+        <circle cx="106" cy="102" r="2.2"/>
+      </g>
+      <path d="M36,158 Q100,186 164,158 L158,176 Q100,202 42,176 Z" fill="#1e3a8a" stroke="#facc15" stroke-width="2.5"/>
+      <text x="100" y="177" text-anchor="middle" fill="#fef08a" font-family="Arial, sans-serif" font-size="11" font-weight="bold">REPÚBLICA FEDERATIVA DO BRASIL</text>
+    </svg>
+  `;
+
+  const state = {
+    cols: 2,
+    heightMode: 'auto',
+    manualHeightCm: 10.0,
+    computedHeightCm: 10.0,
+    dpi: 300,
+    fontSizePt: 8.5,
+    fontFamily: 'Arial, sans-serif',
+    lineHeight: 1.2,
+    borderPt: 3,
+    paddingMm: 3,
+    bgColor: '#FFFF99',
+    useDefaultCrest: true,
+    customLogoImg: null,
+    defaultCrestImg: null,
+    logoHeightMm: 15,
+    zoomMode: 'fit',
+    lastWidthPx: 0,
+    lastHeightPx: 0
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    canvas: $('editalCanvas'),
+    selectCols: $('selectCols'),
+    warn1Col: $('warn1Col'),
+    btnHeightAuto: $('btnHeightAuto'),
+    btnHeightManual: $('btnHeightManual'),
+    autoHeightInfo: $('autoHeightInfo'),
+    manualHeightBox: $('manualHeightBox'),
+    inputHeightCm: $('inputHeightCm'),
+    inputFontSize: $('inputFontSize'),
+    selectFontFamily: $('selectFontFamily'),
+    inputLineHeight: $('inputLineHeight'),
+    inputBorderPt: $('inputBorderPt'),
+    inputPaddingMm: $('inputPaddingMm'),
+    inputBgColor: $('inputBgColor'),
+    chkDefaultCrest: $('chkDefaultCrest'),
+    inputLogoFile: $('inputLogoFile'),
+    btnRemoveLogo: $('btnRemoveLogo'),
+    inputLogoHeightMm: $('inputLogoHeightMm'),
+    logoHeightVal: $('logoHeightVal'),
+    inputHeader: $('inputHeader'),
+    inputTitle: $('inputTitle'),
+    inputBody: $('inputBody'),
+    inputDate: $('inputDate'),
+    inputSignName: $('inputSignName'),
+    inputSignRole: $('inputSignRole'),
+    techCm: $('techCm'),
+    techPx: $('techPx'),
+    techDpi: $('techDpi'),
+    rulerWidth: $('rulerWidth'),
+    rulerHeight: $('rulerHeight'),
+    overflowAlert: $('overflowAlert'),
+    overflowAlertText: $('overflowAlertText'),
+    btnDownload: $('btnDownload'),
+    btnZoomIn: $('btnZoomIn'),
+    btnZoomOut: $('btnZoomOut'),
+    btnZoomFit: $('btnZoomFit'),
+    zoomLabel: $('zoomLabel'),
+    previewScroll: $('previewScroll'),
+    toast: $('toast'),
+    toastMsg: $('toastMsg')
+  };
+
+  const ctx = el.canvas.getContext('2d');
+
+  const cmToPx = (cm, dpi) => Math.round((cm / 2.54) * dpi);
+  const pxToCm = (px, dpi) => (px / dpi) * 2.54;
+  const mmToPx = (mm, dpi) => (mm / 25.4) * dpi;
+  const ptToPx = (pt, dpi) => pt * (dpi / 72);
+  const formatCm = (val) => val.toFixed(2).replace('.', ',');
+
+  let toastTimer = null;
+  function showToast(msg) {
+    el.toastMsg.textContent = msg;
+    el.toast.classList.remove('hidden');
+    el.toast.classList.add('flex');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.toast.classList.add('hidden');
+      el.toast.classList.remove('flex');
+    }, 3200);
+  }
+
+  function loadDefaultCrest() {
+    const img = new Image();
+    const svgBlob = new Blob([DEFAULT_CREST_SVG], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    img.onload = () => {
+      state.defaultCrestImg = img;
+      URL.revokeObjectURL(url);
+      renderEdital();
+    };
+    img.src = url;
+  }
+
+  function parseParagraphTokens(paragraph) {
+    const parts = paragraph.split(/(\*\*.*?\*\*)/g);
+    const tokens = [];
+    for (const part of parts) {
+      if (!part) continue;
+      const isBold = part.startsWith('**') && part.endsWith('**') && part.length > 4;
+      const cleanText = isBold ? part.slice(2, -2) : part;
+      const words = cleanText.trim().split(/\s+/).filter(Boolean);
+      for (const w of words) tokens.push({ text: w, bold: isBold });
+    }
+    return tokens;
+  }
+
+  function splitLongToken(token, maxWidth, fontPx, fontFamily) {
+    ctx.font = `${token.bold ? 'bold ' : ''}${fontPx}px ${fontFamily}`;
+    if (ctx.measureText(token.text).width <= maxWidth) return [token];
+    const pieces = [];
+    let current = '';
+    for (const ch of token.text) {
+      if (ctx.measureText(current + ch).width > maxWidth && current.length > 0) {
+        pieces.push({ text: current, bold: token.bold });
+        current = ch;
+      } else {
+        current += ch;
+      }
+    }
+    if (current) pieces.push({ text: current, bold: token.bold });
+    return pieces;
+  }
+
+  function wrapRichTokens(rawTokens, maxWidth, fontPx, fontFamily) {
+    const tokens = [];
+    for (const t of rawTokens) tokens.push(...splitLongToken(t, maxWidth, fontPx, fontFamily));
+
+    const lines = [];
+    let currentLine = [];
+    let currentWidth = 0;
+
+    ctx.font = `${fontPx}px ${fontFamily}`;
+    const spaceWidth = ctx.measureText(' ').width;
+
+    for (const token of tokens) {
+      ctx.font = `${token.bold ? 'bold ' : ''}${fontPx}px ${fontFamily}`;
+      const wordWidth = ctx.measureText(token.text).width;
+
+      if (currentLine.length === 0) {
+        currentLine.push({ ...token, width: wordWidth });
+        currentWidth = wordWidth;
+      } else if (currentWidth + spaceWidth + wordWidth <= maxWidth) {
+        currentLine.push({ ...token, width: wordWidth });
+        currentWidth += spaceWidth + wordWidth;
+      } else {
+        lines.push({ tokens: currentLine, isLastLine: false });
+        currentLine = [{ ...token, width: wordWidth }];
+        currentWidth = wordWidth;
+      }
+    }
+    if (currentLine.length > 0) lines.push({ tokens: currentLine, isLastLine: true });
+    return lines;
+  }
+
+  function wrapSimpleText(text, maxWidth, fontPx, fontFamily, isBold) {
+    ctx.font = `${isBold ? 'bold ' : ''}${fontPx}px ${fontFamily}`;
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    const lines = [];
+    let current = '';
+    for (const word of words) {
+      const test = current ? `${current} ${word}` : word;
+      if (ctx.measureText(test).width <= maxWidth || !current) {
+        current = test;
+      } else {
+        lines.push(current);
+        current = word;
+      }
+    }
+    if (current) lines.push(current);
+    return lines;
+  }
+
+  function drawRichLine(line, x, y, maxWidth, fontPx, fontFamily) {
+    const tokens = line.tokens;
+    if (tokens.length === 0) return;
+    ctx.font = `${fontPx}px ${fontFamily}`;
+    const normalSpace = ctx.measureText(' ').width;
+
+    let gap = normalSpace;
+    if (!line.isLastLine && tokens.length > 1) {
+      const totalWordsWidth = tokens.reduce((sum, t) => sum + t.width, 0);
+      gap = (maxWidth - totalWordsWidth) / (tokens.length - 1);
+    }
+
+    let cursorX = x;
+    for (const t of tokens) {
+      ctx.font = `${t.bold ? 'bold ' : ''}${fontPx}px ${fontFamily}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(t.text, cursorX, y);
+      cursorX += t.width + gap;
+    }
+  }
+
+  function renderEdital() {
+    const dpi = state.dpi;
+    const widthCm = COLUMN_WIDTHS_CM[state.cols];
+    const widthPx = cmToPx(widthCm, dpi);
+
+    const borderPx = ptToPx(state.borderPt, dpi);
+    const paddingPx = mmToPx(state.paddingMm, dpi);
+    const contentX = borderPx + paddingPx;
+    const contentWidth = Math.max(50, widthPx - 2 * (borderPx + paddingPx));
+
+    const bodyFontPx = ptToPx(Math.max(MIN_FONT_PT, state.fontSizePt), dpi);
+    const headerFontPx = bodyFontPx * 1.12;
+    const titleFontPx = bodyFontPx * 1.12;
+    const signNameFontPx = bodyFontPx * 1.05;
+    const lineH = bodyFontPx * state.lineHeight;
+    const headerLineH = headerFontPx * (state.lineHeight * 0.98);
+
+    const activeLogo = state.customLogoImg || (state.useDefaultCrest ? state.defaultCrestImg : null);
+    const logoH = activeLogo ? mmToPx(state.logoHeightMm, dpi) : 0;
+
+    const headerRawLines = el.inputHeader.value.split('\n').map((l) => l.trim()).filter(Boolean);
+    const headerWrapped = [];
+    for (const raw of headerRawLines) {
+      headerWrapped.push(...wrapSimpleText(raw, contentWidth, headerFontPx, state.fontFamily, true));
+    }
+
+    const titleText = el.inputTitle.value.trim();
+    const titleWrapped = titleText
+      ? wrapSimpleText(titleText, contentWidth, titleFontPx, state.fontFamily, true)
+      : [];
+
+    const bodyLines = [];
+    for (const para of el.inputBody.value.split('\n')) {
+      const trimmed = para.trim();
+      if (!trimmed) {
+        bodyLines.push({ empty: true });
+        continue;
+      }
+      bodyLines.push(...wrapRichTokens(parseParagraphTokens(trimmed), contentWidth, bodyFontPx, state.fontFamily));
+    }
+
+    const dateText = el.inputDate.value.trim();
+    const signName = el.inputSignName.value.trim();
+    const signRole = el.inputSignRole.value.trim();
+
+    let yCursor = borderPx + paddingPx;
+    if (activeLogo) yCursor += logoH + bodyFontPx * 0.45;
+    if (headerWrapped.length > 0) yCursor += headerWrapped.length * headerLineH + bodyFontPx * 0.25;
+    if (titleWrapped.length > 0) yCursor += titleWrapped.length * headerLineH + bodyFontPx * 0.45;
+    for (const line of bodyLines) yCursor += line.empty ? lineH * 0.5 : lineH;
+    if (dateText) yCursor += bodyFontPx * 0.2 + lineH;
+    if (signName) yCursor += bodyFontPx * 0.15 + lineH;
+    if (signRole) yCursor += lineH;
+
+    const requiredHeightCm = pxToCm(Math.ceil(yCursor + paddingPx + borderPx), dpi);
+    let finalHeightCm = requiredHeightCm;
+    let overflowMsg = '';
+
+    if (state.heightMode === 'auto') {
+      finalHeightCm = Math.max(MIN_HEIGHT_CM, requiredHeightCm);
+      if (finalHeightCm > MAX_HEIGHT_CM) {
+        overflowMsg = `Altura automática (${formatCm(finalHeightCm)} cm) ultrapassa o limite máximo de 36 cm do Jornal O Sul!`;
+      }
+    } else {
+      finalHeightCm = Math.min(MAX_HEIGHT_CM, Math.max(MIN_HEIGHT_CM, state.manualHeightCm));
+      if (requiredHeightCm > finalHeightCm + 0.05) {
+        overflowMsg = `Texto cortado! Conteúdo precisa de ${formatCm(requiredHeightCm)} cm, mas a altura manual é ${formatCm(finalHeightCm)} cm.`;
+      }
+    }
+
+    state.computedHeightCm = finalHeightCm;
+    const finalHeightPx = cmToPx(finalHeightCm, dpi);
+    state.lastWidthPx = widthPx;
+    state.lastHeightPx = finalHeightPx;
+
+    if (overflowMsg) {
+      el.overflowAlertText.textContent = overflowMsg;
+      el.overflowAlert.classList.remove('hidden');
+      el.overflowAlert.classList.add('inline-flex');
+    } else {
+      el.overflowAlert.classList.add('hidden');
+      el.overflowAlert.classList.remove('inline-flex');
+    }
+
+    el.canvas.width = widthPx;
+    el.canvas.height = finalHeightPx;
+    ctx.fillStyle = state.bgColor;
+    ctx.fillRect(0, 0, widthPx, finalHeightPx);
+    ctx.fillStyle = '#000000';
+    ctx.textBaseline = 'top';
+
+    let drawY = borderPx + paddingPx;
+    const centerX = widthPx / 2;
+
+    if (activeLogo && activeLogo.naturalWidth > 0) {
+      const logoW = logoH * (activeLogo.naturalWidth / activeLogo.naturalHeight);
+      ctx.drawImage(activeLogo, centerX - logoW / 2, drawY, logoW, logoH);
+      drawY += logoH + bodyFontPx * 0.45;
+    }
+    if (headerWrapped.length > 0) {
+      ctx.font = `bold ${headerFontPx}px ${state.fontFamily}`;
+      ctx.textAlign = 'center';
+      for (const line of headerWrapped) {
+        ctx.fillText(line, centerX, drawY);
+        drawY += headerLineH;
+      }
+      drawY += bodyFontPx * 0.25;
+    }
+    if (titleWrapped.length > 0) {
+      ctx.font = `bold ${titleFontPx}px ${state.fontFamily}`;
+      ctx.textAlign = 'center';
+      for (const line of titleWrapped) {
+        ctx.fillText(line, centerX, drawY);
+        drawY += headerLineH;
+      }
+      drawY += bodyFontPx * 0.45;
+    }
+    for (const line of bodyLines) {
+      if (line.empty) {
+        drawY += lineH * 0.5;
+        continue;
+      }
+      drawRichLine(line, contentX, drawY, contentWidth, bodyFontPx, state.fontFamily);
+      drawY += lineH;
+    }
+    if (dateText) {
+      drawY += bodyFontPx * 0.2;
+      ctx.font = `${bodyFontPx}px ${state.fontFamily}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(dateText, contentX + contentWidth, drawY);
+      drawY += lineH;
+    }
+    if (signName) {
+      drawY += bodyFontPx * 0.15;
+      ctx.font = `bold ${signNameFontPx}px ${state.fontFamily}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(signName, centerX, drawY);
+      drawY += lineH;
+    }
+    if (signRole) {
+      ctx.font = `${bodyFontPx}px ${state.fontFamily}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(signRole, centerX, drawY);
+    }
+    if (borderPx > 0) {
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = borderPx;
+      const half = borderPx / 2;
+      ctx.strokeRect(half, half, widthPx - borderPx, finalHeightPx - borderPx);
+    }
+
+    el.techCm.textContent = `${formatCm(widthCm)} × ${formatCm(finalHeightCm)} cm`;
+    el.techPx.textContent = `${widthPx} × ${finalHeightPx} px`;
+    el.techDpi.textContent = `${dpi} DPI`;
+    el.rulerWidth.textContent = `${formatCm(widthCm)} cm (${widthPx} px)`;
+    el.rulerHeight.textContent = `${formatCm(finalHeightCm)} cm (${finalHeightPx} px)`;
+    applyCanvasZoom();
+  }
+
+  function applyCanvasZoom() {
+    const w = state.lastWidthPx || 1000;
+    const h = state.lastHeightPx || 800;
+    const scale = state.zoomMode === 'fit'
+      ? Math.min(Math.max(260, el.previewScroll.clientWidth - 110) / w, Math.max(240, el.previewScroll.clientHeight - 110) / h, 1)
+      : state.zoomMode;
+    el.canvas.style.width = `${Math.round(w * scale)}px`;
+    el.canvas.style.height = `${Math.round(h * scale)}px`;
+    el.zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+  }
+
+  const CRC_TABLE = (() => {
+    const table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      table[n] = c >>> 0;
+    }
+    return table;
+  })();
+
+  function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function createPhysChunk(dpi) {
+    const ppm = Math.round(dpi / 0.0254);
+    const chunk = new Uint8Array(21);
+    const view = new DataView(chunk.buffer);
+    view.setUint32(0, 9, false);
+    chunk[4] = 0x70; chunk[5] = 0x48; chunk[6] = 0x59; chunk[7] = 0x73;
+    view.setUint32(8, ppm, false);
+    view.setUint32(12, ppm, false);
+    chunk[16] = 1;
+    view.setUint32(17, crc32(chunk.subarray(4, 17)), false);
+    return chunk;
+  }
+
+  function injectPngDpi(pngBytes, dpi) {
+    const view = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
+    const ihdrLength = view.getUint32(8, false);
+    const ihdrEnd = 8 + 4 + 4 + ihdrLength + 4;
+    const physChunk = createPhysChunk(dpi);
+
+    const chunksAfter = [];
+    let offset = ihdrEnd;
+    while (offset < pngBytes.length) {
+      const len = view.getUint32(offset, false);
+      const type = String.fromCharCode(pngBytes[offset + 4], pngBytes[offset + 5], pngBytes[offset + 6], pngBytes[offset + 7]);
+      const totalChunkLen = 4 + 4 + len + 4;
+      if (type !== 'pHYs') chunksAfter.push(pngBytes.subarray(offset, offset + totalChunkLen));
+      offset += totalChunkLen;
+    }
+
+    const totalSize = ihdrEnd + physChunk.length + chunksAfter.reduce((acc, c) => acc + c.length, 0);
+    const output = new Uint8Array(totalSize);
+    let pos = 0;
+    output.set(pngBytes.subarray(0, ihdrEnd), pos);
+    pos += ihdrEnd;
+    output.set(physChunk, pos);
+    pos += physChunk.length;
+    for (const c of chunksAfter) {
+      output.set(c, pos);
+      pos += c.length;
+    }
+    return output;
+  }
+
+  function downloadPng() {
+    try {
+      el.canvas.toBlob(async (blob) => {
+        if (!blob) {
+          showToast('Erro ao gerar a imagem PNG.');
+          return;
+        }
+        const finalBytes = injectPngDpi(new Uint8Array(await blob.arrayBuffer()), state.dpi);
+        const url = URL.createObjectURL(new Blob([finalBytes], { type: 'image/png' }));
+        const filename = `edital_${state.cols}col_${state.dpi}dpi.png`;
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`Exportado: ${filename} (${state.dpi} DPI reais embutidos)`);
+      }, 'image/png');
+    } catch (err) {
+      console.error(err);
+      showToast('Ocorreu um erro ao exportar o PNG.');
+    }
+  }
+
+  function setHeightMode(mode) {
+    state.heightMode = mode;
+    const isAuto = mode === 'auto';
+    el.btnHeightAuto.className = isAuto
+      ? 'px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm transition cursor-pointer'
+      : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer';
+    el.btnHeightManual.className = !isAuto
+      ? 'px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm transition cursor-pointer'
+      : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer';
+    el.autoHeightInfo.classList.toggle('hidden', !isAuto);
+    el.manualHeightBox.classList.toggle('hidden', isAuto);
+    if (!isAuto) {
+      state.manualHeightCm = Math.min(MAX_HEIGHT_CM, Math.max(MIN_HEIGHT_CM, parseFloat(state.computedHeightCm.toFixed(1))));
+      el.inputHeightCm.value = state.manualHeightCm.toFixed(1);
+    }
+    renderEdital();
+  }
+
+  el.selectCols.addEventListener('change', (e) => {
+    state.cols = parseInt(e.target.value, 10);
+    el.warn1Col.classList.toggle('hidden', state.cols !== 1);
+    renderEdital();
+  });
+  el.btnHeightAuto.addEventListener('click', () => setHeightMode('auto'));
+  el.btnHeightManual.addEventListener('click', () => setHeightMode('manual'));
+  el.inputHeightCm.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    if (!isNaN(val)) {
+      state.manualHeightCm = Math.min(MAX_HEIGHT_CM, Math.max(MIN_HEIGHT_CM, val));
+      renderEdital();
+    }
+  });
+  document.querySelectorAll('.preset-h').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const h = parseFloat(btn.dataset.presetH);
+      state.manualHeightCm = h;
+      el.inputHeightCm.value = h.toFixed(1);
+      renderEdital();
+    });
+  });
+  document.querySelectorAll('input[name="dpi"]').forEach((radio) => {
+    radio.addEventListener('change', (e) => {
+      state.dpi = parseInt(e.target.value, 10);
+      renderEdital();
+    });
+  });
+  el.inputFontSize.addEventListener('input', (e) => {
+    let val = parseFloat(e.target.value);
+    if (isNaN(val)) return;
+    if (val < MIN_FONT_PT) {
+      val = MIN_FONT_PT;
+      e.target.value = MIN_FONT_PT;
+    }
+    state.fontSizePt = Math.min(24, val);
+    renderEdital();
+  });
+  el.selectFontFamily.addEventListener('change', (e) => {
+    state.fontFamily = e.target.value;
+    renderEdital();
+  });
+  el.inputLineHeight.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    if (!isNaN(val) && val >= 1.0 && val <= 2.5) {
+      state.lineHeight = val;
+      renderEdital();
+    }
+  });
+  el.inputBorderPt.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    if (!isNaN(val) && val >= 0) {
+      state.borderPt = val;
+      renderEdital();
+    }
+  });
+  el.inputPaddingMm.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    if (!isNaN(val) && val >= 0) {
+      state.paddingMm = val;
+      renderEdital();
+    }
+  });
+  el.inputBgColor.addEventListener('input', (e) => {
+    state.bgColor = e.target.value;
+    renderEdital();
+  });
+  document.querySelectorAll('.preset-bg').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.bgColor = btn.dataset.bg;
+      el.inputBgColor.value = state.bgColor;
+      renderEdital();
+    });
+  });
+  el.chkDefaultCrest.addEventListener('change', (e) => {
+    state.useDefaultCrest = e.target.checked;
+    if (state.useDefaultCrest) {
+      state.customLogoImg = null;
+      el.inputLogoFile.value = '';
+    }
+    renderEdital();
+  });
+  el.inputLogoFile.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        state.customLogoImg = img;
+        state.useDefaultCrest = false;
+        el.chkDefaultCrest.checked = false;
+        renderEdital();
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+  el.btnRemoveLogo.addEventListener('click', () => {
+    state.customLogoImg = null;
+    state.useDefaultCrest = false;
+    el.chkDefaultCrest.checked = false;
+    el.inputLogoFile.value = '';
+    renderEdital();
+  });
+  el.inputLogoHeightMm.addEventListener('input', (e) => {
+    state.logoHeightMm = parseInt(e.target.value, 10);
+    el.logoHeightVal.textContent = `${state.logoHeightMm} mm`;
+    renderEdital();
+  });
+  [el.inputHeader, el.inputTitle, el.inputBody, el.inputDate, el.inputSignName, el.inputSignRole].forEach((input) => {
+    input.addEventListener('input', renderEdital);
+  });
+  el.btnDownload.addEventListener('click', downloadPng);
+  el.btnZoomFit.addEventListener('click', () => { state.zoomMode = 'fit'; applyCanvasZoom(); });
+  el.btnZoomIn.addEventListener('click', () => {
+    const current = state.zoomMode === 'fit'
+      ? (parseFloat(el.canvas.style.width) / (state.lastWidthPx || 1))
+      : state.zoomMode;
+    state.zoomMode = Math.min(2.0, +(current + 0.15).toFixed(2));
+    applyCanvasZoom();
+  });
+  el.btnZoomOut.addEventListener('click', () => {
+    const current = state.zoomMode === 'fit'
+      ? (parseFloat(el.canvas.style.width) / (state.lastWidthPx || 1))
+      : state.zoomMode;
+    state.zoomMode = Math.max(0.15, +(current - 0.15).toFixed(2));
+    applyCanvasZoom();
+  });
+  window.addEventListener('resize', () => {
+    if (state.zoomMode === 'fit') applyCanvasZoom();
+  });
+
+  loadDefaultCrest();
+  renderEdital();
+})();

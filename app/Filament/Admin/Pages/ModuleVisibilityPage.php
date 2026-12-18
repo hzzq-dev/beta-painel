@@ -110,6 +110,7 @@ class ModuleVisibilityPage extends Page
                                 '/planejamento/precificacao' => 'Planejamento → Precificação (Excel)',
                                 '/rateios' => 'Gestão de Rateio',
                                 '/crm' => 'CRM',
+                                '/opec' => 'OPEC — Gerador de Editais',
                             ])
                             ->default('/'),
                         \Filament\Forms\Components\Select::make('pwa_icon_bg_color')
@@ -153,6 +154,10 @@ class ModuleVisibilityPage extends Page
                             ->label('Planejamento → Precificação (Excel com Fórmulas)')
                             ->helperText('Exibe ou oculta a ferramenta de montagem de planos e exportação .xlsx com fórmulas em /planejamento/precificacao.')
                             ->inline(false),
+                        Toggle::make('portal_planning_annual')
+                            ->label('Planejamento → Planejamento Anual (YoY)')
+                            ->helperText('Exibe o relatório comparativo ano a ano (Meta × Faturado, gráficos, tags e observações) no módulo Planejamento.')
+                            ->inline(false),
                         Toggle::make('module_allocations')
                             ->label('Gestão de Rateio')
                             ->helperText('Exibe o módulo Gestão de Rateio (/rateios), planilhas Excel, Memorando e Relatório de Conferência.')
@@ -160,6 +165,14 @@ class ModuleVisibilityPage extends Page
                         Toggle::make('module_crm')
                             ->label('CRM')
                             ->helperText('Exibe o módulo CRM (/crm) no Portal e todo o grupo CRM no painel Admin.')
+                            ->inline(false),
+                        Toggle::make('module_opec')
+                            ->label('OPEC (Operações Comerciais)')
+                            ->helperText('Exibe o menu OPEC na barra superior do Portal e libera acesso às ferramentas operacionais.')
+                            ->inline(false),
+                        Toggle::make('portal_opec_editais')
+                            ->label('OPEC → Gerador de Editais')
+                            ->helperText('Exibe ou oculta o Gerador de Editais (Jornal O Sul) dentro do módulo OPEC.')
                             ->inline(false),
                         Toggle::make('module_finance')
                             ->label('Meu Financeiro')

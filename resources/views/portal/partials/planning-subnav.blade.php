@@ -6,9 +6,10 @@
   $subShowGen = $showProposalGenerator ?? \App\Models\ModuleSetting::isEnabled('portal_planning_proposal_generator', false);
   $subShowStudio = $showStudioBtn ?? \App\Models\ModuleSetting::isEnabled('portal_planning_studio', true);
   $subShowPricing = $showPricingBtn ?? \App\Models\ModuleSetting::isEnabled('portal_planning_pricing', true);
+  $subShowAnnual = $showAnnualBtn ?? \App\Models\ModuleSetting::isEnabled('portal_planning_annual', true);
   $subActive = $activeSection ?? ($subShowGen ? 'propostas' : 'hub');
   $subCanManage = $subUser && method_exists($subUser, 'hasPermission') && $subUser->hasPermission('admin_planning');
-  $subHasItems = $subShowGen || $subShowStudio || $subShowPricing || $subTools->isNotEmpty() || $subCanManage;
+  $subHasItems = $subShowGen || $subShowStudio || $subShowPricing || $subShowAnnual || $subTools->isNotEmpty() || $subCanManage;
 @endphp
 
 @once
@@ -122,6 +123,12 @@
     @if($subShowPricing)
       <a href="{{ route('portal.pricing.index') }}" class="plan-subnav-pill {{ $subActive === 'precificacao' ? 'is-active' : '' }}">
         Precificação
+      </a>
+    @endif
+
+    @if($subShowAnnual)
+      <a href="{{ route('portal.planning.annual') }}" class="plan-subnav-pill {{ $subActive === 'anual' ? 'is-active' : '' }}">
+        Planejamento Anual (YoY)
       </a>
     @endif
 

@@ -1,0 +1,61 @@
+@php
+  $subActive = $activeSection ?? 'editais';
+  $showEditais = \App\Models\ModuleSetting::isEnabled('portal_opec_editais', true);
+@endphp
+
+@once
+<style>
+  .opec-subnav {
+    background: #ffffff;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 8px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    font-family: Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  .opec-subnav-label {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: #64748b;
+    margin-right: 4px;
+  }
+  .opec-subnav-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #334155;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    text-decoration: none;
+    line-height: 1.2;
+    transition: background .15s, color .15s, border-color .15s;
+  }
+  .opec-subnav-pill:hover {
+    background: #e2e8f0;
+    color: #0f172a;
+  }
+  .opec-subnav-pill.is-active {
+    background: #0f172a;
+    border-color: #0f172a;
+    color: #ffffff;
+  }
+</style>
+@endonce
+
+<nav class="opec-subnav no-print" aria-label="Ferramentas OPEC">
+  <span class="opec-subnav-label">OPEC</span>
+  @if($showEditais)
+    <a href="{{ route('portal.opec.editais') }}" class="opec-subnav-pill {{ $subActive === 'editais' ? 'is-active' : '' }}">
+      Gerador de Editais (O Sul)
+    </a>
+  @endif
+</nav>

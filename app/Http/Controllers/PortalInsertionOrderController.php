@@ -290,7 +290,7 @@ class PortalInsertionOrderController extends Controller
             'endereco' => ['nullable', 'string', 'max:255'],
             'cep' => ['nullable', 'string', 'max:15'],
             'cidade' => ['nullable', 'string', 'max:100'],
-            'uf' => ['nullable', 'string', 'max:2'],
+            'uf' => ['nullable', 'string', 'max:5'],
             'emailNf' => ['nullable', 'string', 'max:255'],
             'emailCob' => ['nullable', 'string', 'max:255'],
         ], [
@@ -355,7 +355,7 @@ class PortalInsertionOrderController extends Controller
             'endereco' => ['nullable', 'string', 'max:255'],
             'cep' => ['nullable', 'string', 'max:15'],
             'cidade' => ['nullable', 'string', 'max:100'],
-            'uf' => ['nullable', 'string', 'max:2'],
+            'uf' => ['nullable', 'string', 'max:5'],
             'descontoPadrao' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ], [
             'razao.required' => 'Informe a Razão Social da agência.',
@@ -409,7 +409,7 @@ class PortalInsertionOrderController extends Controller
             'endereco' => ['nullable', 'string', 'max:255'],
             'cep' => ['nullable', 'string', 'max:15'],
             'cidade' => ['nullable', 'string', 'max:100'],
-            'uf' => ['nullable', 'string', 'max:2'],
+            'uf' => ['nullable', 'string', 'max:5'],
             'fone' => ['nullable', 'string', 'max:30'],
             'logoData' => ['nullable', 'string'],
             'logoModo' => ['nullable', 'in:imagem,imagem_texto,texto'],
