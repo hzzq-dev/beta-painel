@@ -64,6 +64,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/rateios/{planAllocation}/excel', [\App\Http\Controllers\PortalAllocationController::class, 'exportExcel'])->name('portal.allocations.excel');
     Route::get('/rateios/{planAllocation}/memorando-docx', [\App\Http\Controllers\PortalAllocationController::class, 'exportMemorandoDocx'])->name('portal.allocations.memorando_docx');
     Route::post('/api/portal/rateios/{planAllocation}/converter-pis', [\App\Http\Controllers\PortalAllocationController::class, 'convertToPis'])->name('portal.allocations.api.convert');
+    Route::post('/api/portal/rateios/{planAllocation}/enviar-precificacao', [\App\Http\Controllers\PortalAllocationController::class, 'syncToPricing'])->name('portal.allocations.api.to_pricing');
 });
 
 Route::middleware(['auth'])->group(function () {
@@ -111,6 +112,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/api/portal/planning/precificacao', [\App\Http\Controllers\PortalPricingController::class, 'save'])->name('portal.pricing.api.save');
     Route::delete('/api/portal/planning/precificacao/{pricingPlan}', [\App\Http\Controllers\PortalPricingController::class, 'destroy'])->name('portal.pricing.api.delete');
     Route::get('/planejamento/precificacao/{pricingPlan}/excel', [\App\Http\Controllers\PortalPricingController::class, 'exportExcel'])->name('portal.pricing.excel');
+    Route::post('/api/portal/planning/precificacao/{pricingPlan}/enviar-rateio', [\App\Http\Controllers\PortalPricingController::class, 'syncToAllocation'])->name('portal.pricing.api.to_allocation');
 });
 
 Route::middleware(['auth'])->group(function () {

@@ -449,6 +449,7 @@
     });
     if (!res.ok) { toast('Erro ao excluir plano.', 'err'); return; }
     state.plans = state.plans.filter((x) => Number(x.id) !== Number(id));
+      state.allocations = state.allocations || [];
     if (Number(state.plan?.id) === Number(id)) loadPlanById(null);
     else renderSavedPlans();
     toast('Plano excluído.');
@@ -636,5 +637,367 @@
     loadPlanById(CFG.initialPlanId || null);
   }
 
-  init();
+  
+  // === Vínculo 1-clique: Precificação -> Gestão de Rateio ===
+  function __openPlanFromQuery() {
+    const openId = parseInt(new URLSearchParams(window.location.search).get('open') || '0', 10);
+    if (openId > 0 && Array.isArray(state.plans) && state.plans.some((p) => Number(p.id) === openId)) {
+      loadPlanById(openId);
+      return true;
+    }
+    return false;
+  }
+
+  (function __bindSendToAlloc() {
+    const btn = $('btnSendToAlloc');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      if (!state.plan?.id || state.dirty) {
+        await savePlan(true);
+      }
+      const planId = Number(state.plan?.id || 0);
+      if (!planId) {
+        toast('Salve o plano de precificação (com título e itens) antes de enviar para o Rateio.', 'err');
+        return;
+      }
+
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Verificando vínculo...';
+
+      try {
+        const url = `/api/portal/planning/precificacao/${planId}/enviar-rateio`;
+        const chkRes = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
+          body: JSON.stringify({ mode: 'check' }),
+        });
+        const chk = await chkRes.json();
+
+        let mode = 'auto';
+        if (chk.ok && chk.linked) {
+          const upd = confirm(
+            `Este plano já está vinculado ao Rateio ${chk.allocation_code}.\n\n` +
+            `Clique em OK para ATUALIZAR o Rateio ${chk.allocation_code} com os dados atuais (preservando código, datas e memorando).\n` +
+            `Clique em Cancelar para abortar.`
+          );
+          if (!upd) return;
+          mode = 'auto';
+        }
+
+        btn.textContent = 'Enviando p/ Rateio...';
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
+          body: JSON.stringify({ mode }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          toast(data.message || 'Não foi possível enviar para o Rateio.', 'err');
+          return;
+        }
+
+        const verb = data.action === 'updated' ? 'atualizado' : 'criado';
+        toast(`Rateio ${data.allocation_code} ${verb} com sucesso!`);
+        if (data.url && confirm(`Rateio ${data.allocation_code} ${verb} com sucesso!\n\nDeseja abrir a Gestão de Rateio agora?`)) {
+          window.location.href = data.url;
+        }
+      } catch (err) {
+        console.error(err);
+        toast('Erro de comunicação ao enviar para o Rateio.', 'err');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    });
+  })();
+
+  Promise.resolve(init()).then(() => __openPlanFromQuery());
+
+
+  // === Duplicar plano & Importar Itens (Precificação / Rateio) ===
+  function __convertAllocItemToPricing(it) {
+    const qty = Math.max(0.01, Number(it.quantity) || 1);
+    const mult = Math.max(0.01, Number(it.conversion_multiplier) || 1);
+    const tableUnit = Math.max(0, Number(it.table_unit_price) || 0);
+    const unitPrice = Math.max(0, Number(it.unit_price) || 0);
+    let basePrice = 0;
+    let itemDisc = 0;
+
+    if (tableUnit > 0) {
+      const expected = roundTo(tableUnit * mult, 2);
+      if (expected > 0 && unitPrice > 0 && unitPrice < expected) {
+        basePrice = tableUnit;
+        itemDisc = Math.min(100, Math.max(0, roundTo((1 - unitPrice / expected) * 100, 2)));
+      } else {
+        basePrice = unitPrice > 0 ? roundTo(unitPrice / mult, 2) : tableUnit;
+      }
+    } else {
+      basePrice = unitPrice > 0 ? roundTo(unitPrice / mult, 2) : 0;
+    }
+
+    const obs = [it.delivery_summary, it.frequency_schedule, it.description]
+      .filter((x) => x && String(x).trim())
+      .join(' · ')
+      .slice(0, 500);
+
+    return {
+      source: it.price_table_entry_id ? 'table' : 'custom',
+      price_table_id: it.price_table_id ? Number(it.price_table_id) : null,
+      price_table_entry_id: it.price_table_entry_id ? Number(it.price_table_entry_id) : null,
+      price_table_title: '',
+      vehicle_id: it.vehicle_id ? Number(it.vehicle_id) : null,
+      vehicle_name: it.vehicle?.name || it.vehicle_name || '',
+      entry_type: it.entry_type || '',
+      name: it.item_name || it.format_label || 'Item',
+      format_label: it.format_label || it.item_name || '',
+      billing_type: 'insercao',
+      duration_label: it.duration_label || '',
+      multiplier: mult,
+      base_price: basePrice,
+      quantity: qty,
+      item_discount_percent: itemDisc,
+      period_label: it.period_label || '',
+      observations: obs,
+    };
+  }
+
+  function __openPricingImportModal() {
+    const old = document.getElementById('prcImportModal');
+    if (old) old.remove();
+
+    const sources = [];
+    (state.plans || []).forEach((p) => {
+      const items = Array.isArray(p.items) ? p.items : [];
+      if (!items.length) return;
+      sources.push({
+        key: 'prc:' + p.id,
+        kind: 'pricing',
+        badge: 'Precificação',
+        badgeBg: '#fef3c7',
+        badgeFg: '#92400e',
+        title: p.title || ('Plano #' + p.id),
+        client: p.client?.name || p.client_name || 'Sem cliente',
+        items: items.map((it) => ({
+          label: it.name || it.format_label || 'Item',
+          sub: [it.vehicle_name, it.duration_label, `${it.quantity || 0}x`, it.period_label].filter(Boolean).join(' · '),
+          raw: it,
+        })),
+      });
+    });
+
+    (state.allocations || []).forEach((a) => {
+      const items = Array.isArray(a.items) ? a.items : [];
+      if (!items.length) return;
+      sources.push({
+        key: 'alloc:' + a.id,
+        kind: 'allocation',
+        badge: 'Rateio',
+        badgeBg: '#e0e7ff',
+        badgeFg: '#3730a3',
+        title: `${a.code ? a.code + ' — ' : ''}${a.title || 'Rateio #' + a.id}`,
+        client: a.client?.name || a.client_name || 'Sem cliente',
+        items: items.map((it) => ({
+          label: it.item_name || it.format_label || 'Item',
+          sub: [it.vehicle?.name || it.vehicle_name, it.duration_label, `${it.quantity || 0}x`, it.period_label].filter(Boolean).join(' · '),
+          raw: it,
+        })),
+      });
+    });
+
+    const overlay = document.createElement('div');
+    overlay.id = 'prcImportModal';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+
+    overlay.innerHTML = `
+      <div style="background:#fff;border-radius:14px;max-width:920px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px rgba(15,23,42,.3);font-family:inherit;">
+        <div style="padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#f8fafc;">
+          <div>
+            <div style="font-size:15px;font-weight:800;color:#0f172a;">Importar Itens de Outro Plano</div>
+            <div style="font-size:12px;color:#64748b;">Copie todos os itens ou apenas os selecionados de qualquer Precificação ou Rateio salvo</div>
+          </div>
+          <button type="button" data-close style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:5px 10px;font-weight:700;cursor:pointer;">✕</button>
+        </div>
+        <div style="padding:10px 18px;border-bottom:1px solid #e2e8f0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <input type="text" id="prcImpSearch" placeholder="Buscar por título, código ou cliente..." style="flex:1;min-width:210px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;" />
+          <select id="prcImpKind" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;font-weight:600;">
+            <option value="all">Todos (Precificação + Rateio)</option>
+            <option value="pricing">Somente Precificações</option>
+            <option value="allocation">Somente Gestão de Rateio</option>
+          </select>
+        </div>
+        <div style="display:grid;grid-template-columns:minmax(240px,1fr) minmax(300px,1.35fr);flex:1;min-height:300px;overflow:hidden;">
+          <div id="prcImpList" style="border-right:1px solid #e2e8f0;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:6px;background:#f8fafc;"></div>
+          <div style="display:flex;flex-direction:column;overflow:hidden;">
+            <div style="padding:8px 14px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;font-size:12px;background:#fff;">
+              <strong id="prcImpSelTitle" style="color:#0f172a;">Selecione um plano à esquerda</strong>
+              <div style="display:flex;gap:8px;">
+                <button type="button" id="prcImpAll" style="font-size:11.5px;color:#2563eb;font-weight:700;background:none;border:none;cursor:pointer;">Marcar todos</button>
+                <button type="button" id="prcImpNone" style="font-size:11.5px;color:#64748b;font-weight:700;background:none;border:none;cursor:pointer;">Limpar</button>
+              </div>
+            </div>
+            <div id="prcImpItems" style="flex:1;overflow-y:auto;padding:10px 14px;display:flex;flex-direction:column;gap:6px;"></div>
+          </div>
+        </div>
+        <div style="padding:12px 18px;border-top:1px solid #e2e8f0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#f8fafc;">
+          <div style="display:flex;gap:14px;font-size:12.5px;font-weight:600;color:#334155;">
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="radio" name="prcImpMode" value="append" checked /> Adicionar aos itens atuais</label>
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="radio" name="prcImpMode" value="replace" /> Substituir itens atuais</label>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" data-close style="padding:8px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;font-weight:700;font-size:12.5px;cursor:pointer;">Cancelar</button>
+            <button type="button" id="prcImpConfirm" style="padding:8px 16px;border-radius:8px;border:none;background:#4f46e5;color:#fff;font-weight:700;font-size:12.5px;cursor:pointer;">Copiar Itens Selecionados</button>
+          </div>
+        </div>
+      </div>`;
+
+    document.body.appendChild(overlay);
+
+    let selectedSource = null;
+    const listEl = overlay.querySelector('#prcImpList');
+    const itemsEl = overlay.querySelector('#prcImpItems');
+    const titleEl = overlay.querySelector('#prcImpSelTitle');
+    const searchEl = overlay.querySelector('#prcImpSearch');
+    const kindEl = overlay.querySelector('#prcImpKind');
+
+    function renderItemsList() {
+      if (!selectedSource) {
+        titleEl.textContent = 'Selecione um plano à esquerda';
+        itemsEl.innerHTML = '<div style="font-size:12px;color:#94a3b8;padding:18px 4px;">Escolha uma Precificação ou Rateio na lista ao lado para visualizar e escolher os itens.</div>';
+        return;
+      }
+      titleEl.textContent = `${selectedSource.title} (${selectedSource.items.length} itens)`;
+      itemsEl.innerHTML = selectedSource.items.map((it, idx) => `
+        <label style="display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;cursor:pointer;">
+          <input type="checkbox" class="prc-imp-chk" value="${idx}" checked style="margin-top:2px;" />
+          <div style="min-width:0;">
+            <div style="font-size:12.5px;font-weight:700;color:#0f172a;">${esc(it.label)}</div>
+            <div style="font-size:11.5px;color:#64748b;">${esc(it.sub || 'Sem detalhes')}</div>
+          </div>
+        </label>`).join('');
+    }
+
+    function renderSources() {
+      const q = (searchEl.value || '').toLowerCase().trim();
+      const k = kindEl.value;
+      const filtered = sources.filter((s) => {
+        if (k !== 'all' && s.kind !== k) return false;
+        if (q && !`${s.title} ${s.client}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      if (!filtered.length) {
+        listEl.innerHTML = '<div style="font-size:12px;color:#94a3b8;padding:14px;">Nenhum plano com itens encontrado.</div>';
+        return;
+      }
+      listEl.innerHTML = filtered.map((s) => {
+        const active = selectedSource && selectedSource.key === s.key;
+        return `<button type="button" data-src-key="${esc(s.key)}" style="text-align:left;padding:9px 10px;border-radius:8px;border:1px solid ${active ? '#4f46e5' : '#e2e8f0'};background:${active ? '#eef2ff' : '#fff'};cursor:pointer;width:100%;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px;">
+            <span style="font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:${s.badgeBg};color:${s.badgeFg};">${s.badge}</span>
+            <span style="font-size:10.5px;color:#64748b;font-weight:700;">${s.items.length} item(ns)</span>
+          </div>
+          <div style="font-size:12.5px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(s.title)}</div>
+          <div style="font-size:11px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(s.client)}</div>
+        </button>`;
+      }).join('');
+    }
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay || e.target.closest('[data-close]')) {
+        overlay.remove();
+        return;
+      }
+      const srcBtn = e.target.closest('[data-src-key]');
+      if (srcBtn) {
+        selectedSource = sources.find((s) => s.key === srcBtn.dataset.srcKey) || null;
+        renderSources();
+        renderItemsList();
+      }
+    });
+
+    searchEl.addEventListener('input', renderSources);
+    kindEl.addEventListener('change', renderSources);
+    overlay.querySelector('#prcImpAll').addEventListener('click', () => {
+      overlay.querySelectorAll('.prc-imp-chk').forEach((c) => { c.checked = true; });
+    });
+    overlay.querySelector('#prcImpNone').addEventListener('click', () => {
+      overlay.querySelectorAll('.prc-imp-chk').forEach((c) => { c.checked = false; });
+    });
+
+    overlay.querySelector('#prcImpConfirm').addEventListener('click', () => {
+      if (!selectedSource) {
+        toast('Selecione um plano de origem primeiro.', 'err');
+        return;
+      }
+      const chosenIdxs = Array.from(overlay.querySelectorAll('.prc-imp-chk:checked')).map((c) => Number(c.value));
+      if (!chosenIdxs.length) {
+        toast('Marque pelo menos 1 item para copiar.', 'err');
+        return;
+      }
+
+      const mode = overlay.querySelector('input[name="prcImpMode"]:checked')?.value || 'append';
+      const copied = chosenIdxs.map((i) => {
+        const raw = selectedSource.items[i].raw;
+        return selectedSource.kind === 'pricing'
+          ? JSON.parse(JSON.stringify(raw))
+          : __convertAllocItemToPricing(raw);
+      });
+
+      if (!state.plan) state.plan = emptyPlan();
+      if (!Array.isArray(state.plan.items)) state.plan.items = [];
+      state.plan.items = mode === 'replace' ? copied : state.plan.items.concat(copied);
+
+      setDirty(true);
+      renderItems();
+      overlay.remove();
+      toast(`${copied.length} item(ns) copiado(s) com sucesso!`);
+    });
+
+    if (sources.length) selectedSource = sources[0];
+    renderSources();
+    renderItemsList();
+  }
+
+  (function __bindCopyAndDuplicatePricing() {
+    const btnDup = $('btnDupPlan');
+    if (btnDup) {
+      btnDup.addEventListener('click', () => {
+        if (!state.plan || !Array.isArray(state.plan.items) || !state.plan.items.length) {
+          toast('Abra ou monte um plano com itens antes de duplicar.', 'err');
+          return;
+        }
+        const clone = JSON.parse(JSON.stringify(state.plan));
+        clone.id = null;
+        clone.client_id = '';
+        clone.client_name = '';
+        clone.agency_id = '';
+        clone.agency_name = '';
+        const cleanTitle = String(clone.title || '').replace(/\s*\(Cópia\)\s*$/i, '').trim();
+        clone.title = (cleanTitle || 'Novo Plano') + ' (Cópia)';
+        state.plan = clone;
+        setDirty(true);
+        renderPlanHeader();
+        renderSavedPlans();
+        renderItems();
+        toast('Plano duplicado! Selecione o novo cliente, ajuste os itens e clique em Salvar Plano.');
+        if ($('pClient')) $('pClient').focus();
+      });
+    }
+
+    const btnCopy = $('btnCopyItemsPrc');
+    if (btnCopy) {
+      btnCopy.addEventListener('click', async () => {
+        if (!Array.isArray(state.allocations)) {
+          try {
+            const res = await fetch(CFG.bootstrapUrl || '/api/portal/planning/precificacao/bootstrap', { headers: { Accept: 'application/json' } });
+            const d = await res.json();
+            state.allocations = d.allocations || [];
+          } catch (_) {
+            state.allocations = [];
+          }
+        }
+        __openPricingImportModal();
+      });
+    }
+  })();
 })();

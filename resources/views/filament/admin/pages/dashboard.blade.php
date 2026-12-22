@@ -14,9 +14,11 @@
     $ys = $data['year_summary'];
     $ps = $data['period_summary'];
     $opts = $this->filterOptions;
-    $periodLabel = $this->month === 0
-        ? 'Ano ' . $this->year . ' (Acumulado)'
-        : ($opts['months'][$this->month] ?? $this->month) . ' / ' . $this->year;
+    $yearVal = $this->resolvedYear();
+    $monthVal = $this->resolvedMonth();
+    $periodLabel = $monthVal === 0
+        ? 'Ano ' . $yearVal . ' (Acumulado)'
+        : ($opts['months'][$monthVal] ?? $monthVal) . ' / ' . $yearVal;
 
     $yearRealPctBar = min(100, (float) ($ys['attainment_pct'] ?? 0));
     $yearProjPctBar = min(100, (float) ($ys['projected_pct'] ?? 0));

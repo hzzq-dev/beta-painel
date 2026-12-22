@@ -90,6 +90,7 @@
       <div style="display:flex;flex-wrap:wrap;gap:8px;">
         <button type="button" id="btnSavePlan" class="prc-btn prc-btn-amber">Salvar Plano</button>
         <button type="button" id="btnExportXlsx" class="prc-btn prc-btn-green">Baixar Excel (.xlsx) c/ Fórmulas</button>
+        <button type="button" id="btnSendToAlloc" class="prc-btn" style="background:#4f46e5;color:#fff;border-color:#4338ca;">⇄ Enviar p/ Rateio</button>
       </div>
     </div>
 

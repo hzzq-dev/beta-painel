@@ -412,6 +412,7 @@
     $('btnMemoDocx').style.display = hasId ? 'inline-flex' : 'none';
     $('btnPrintAlloc').style.display = hasId ? 'inline-flex' : 'none';
     $('btnConvertPis').style.display = hasId ? 'inline-flex' : 'none';
+    if ($('btnSendToPricing')) $('btnSendToPricing').style.display = hasId ? 'inline-flex' : 'none';
     if (hasId) {
       $('btnExcelAlloc').href = `/rateios/${cur.id}/excel`;
       $('btnMemoDocx').href = `/rateios/${cur.id}/memorando-docx`;
@@ -599,12 +600,13 @@
     });
 
     const rows = emitterOrder.map((k) => matrix[k]);
-    const headHtml = `<thead><tr><th>EMISSORA</th>${cur.periods.map((p) => `<th class="num">${esc((p.label || '').toUpperCase())} (líquidos)</th>`).join('')}</tr></thead>`;
-    const bodyHtml = !rows.length
-      ? `<tbody><tr><td colspan="${1 + cur.periods.length}" style="text-align:center;color:var(--muted);padding:14px;">Nenhum lançamento ainda.</td></tr></tbody>`
-      : `<tbody>${rows.map((r) => `<tr><td><strong>${esc(r.name)}</strong></td>${r.values.map((v) => `<td class="num">${fmtBRL(v)}</td>`).join('')}</tr>`).join('')}</tbody>`
-        + `<tfoot><tr style="background:#f1f5f9;font-weight:800;"><td>Valor (líquido)</td>${cur.periods.map((p) => `<td class="num">${fmtBRL(p.net_total)}</td>`).join('')}</tr></tfoot>`;
-
+    const showTotalCol = cur.periods.length > 1;
+    const grandTotal = cur.periods.reduce((acc, p) => acc + (Number(p.net_total) || 0), 0);
+    const headHtml = `<thead><tr><th>EMISSORA</th>${cur.periods.map((p) => `<th class="num">${esc((p.label || '').toUpperCase())} (líquidos)</th>`).join('')}${showTotalCol ? '<th class="num" style="background:#e2e8f0;">TOTAL (líquidos)</th>' : ''}</tr></thead>`;
+    const bodyHtml = `<tbody>${rows.map((r) => {
+      const rowTot = r.values.reduce((a, b) => a + (Number(b) || 0), 0);
+      return `<tr><td><strong>${esc(r.name)}</strong></td>${r.values.map((v) => `<td class="num">${fmtBRL(v)}</td>`).join('')}${showTotalCol ? `<td class="num" style="font-weight:700;background:#f8fafc;">${fmtBRL(rowTot)}</td>` : ''}</tr>`;
+    }).join('')}</tbody><tfoot><tr><td><strong>Valor (líquido)</strong></td>${cur.periods.map((p) => `<td class="num"><strong>${fmtBRL(p.net_total || 0)}</strong></td>`).join('')}${showTotalCol ? `<td class="num" style="background:#e2e8f0;"><strong>${fmtBRL(grandTotal)}</strong></td>` : ''}</tr></tfoot>`;
     $('memoPreviewTable').innerHTML = headHtml + bodyHtml;
   }
 
@@ -834,6 +836,7 @@
     state.executives = data.executives || [];
     state.proposals = data.proposals || [];
     state.allocations = data.allocations || [];
+    state.pricingPlans = data.pricingPlans || [];
 
     $('filterVehicle').innerHTML = '<option value="">Todos os veículos</option>' +
       state.vehicles.map((v) => `<option value="${v.id}">${esc(v.name)}</option>`).join('');
@@ -1261,5 +1264,395 @@
     });
   }
 
-  bootstrap();
+  
+  // === Vínculo 1-clique: Gestão de Rateio -> Precificação ===
+  function __openAllocFromQuery() {
+    const openId = parseInt(new URLSearchParams(window.location.search).get('open') || '0', 10);
+    if (openId > 0 && Array.isArray(state.allocations) && state.allocations.some((a) => Number(a.id) === openId)) {
+      loadAllocation(openId);
+      return true;
+    }
+    return false;
+  }
+
+  (function __bindSendToPricing() {
+    const btn = $('btnSendToPricing');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      const ok = await saveAllocation();
+      const allocId = Number(state.current?.id || 0);
+      if (!ok || !allocId) return;
+
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Verificando vínculo...';
+
+      try {
+        const url = `/api/portal/rateios/${allocId}/enviar-precificacao`;
+        const chkRes = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
+          body: JSON.stringify({ mode: 'check' }),
+        });
+        const chk = await chkRes.json();
+
+        let mode = 'auto';
+        if (chk.ok && chk.linked) {
+          const title = chk.pricing_plan_title ? ` (${chk.pricing_plan_title})` : '';
+          const upd = confirm(
+            `Este rateio já está vinculado à Precificação #${chk.pricing_plan_id}${title}.\n\n` +
+            `Clique em OK para ATUALIZAR essa Precificação com os dados atuais do Rateio.\n` +
+            `Clique em Cancelar para abortar.`
+          );
+          if (!upd) return;
+          mode = 'auto';
+        }
+
+        btn.textContent = 'Enviando p/ Precificação...';
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' },
+          body: JSON.stringify({ mode }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          toast(data.message || 'Não foi possível enviar para a Precificação.');
+          return;
+        }
+
+        if (state.current) state.current.pricing_plan_id = data.pricing_plan_id;
+        const verb = data.action === 'updated' ? 'atualizada' : 'criada';
+        toast(`Precificação #${data.pricing_plan_id} ${verb} com sucesso!`);
+        if (data.url && confirm(`Precificação #${data.pricing_plan_id} ${verb} com sucesso!\n\nDeseja abrir a Precificação agora?`)) {
+          window.location.href = data.url;
+        }
+      } catch (err) {
+        console.error(err);
+        toast('Erro de comunicação ao enviar para a Precificação.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    });
+  })();
+
+  Promise.resolve(bootstrap()).then(() => __openAllocFromQuery());
+
+
+  // === Duplicar Rateio & Importar Itens (Rateio / Precificação) ===
+  function __convertPricingItemToAlloc(it, periodIdx) {
+    const qty = Math.max(0.01, Number(it.quantity) || 1);
+    const mult = Math.max(0.01, Number(it.multiplier) || 1);
+    const basePrice = Math.max(0, Number(it.base_price) || 0);
+    const itemDisc = Math.min(100, Math.max(0, Number(it.item_discount_percent) || 0));
+    const unitApplied = Math.round(basePrice * mult * 100) / 100;
+    const grossTable = it.billing_type === 'cpm'
+      ? Math.round(((unitApplied * qty) / 1000) * 100) / 100
+      : Math.round(unitApplied * qty * 100) / 100;
+    const afterItem = Math.round(grossTable * (1 - itemDisc / 100) * 100) / 100;
+    const unitEff = qty > 0 ? Math.round((afterItem / qty) * 100) / 100 : 0;
+
+    return {
+      period_index: Number(periodIdx) || 0,
+      vehicle_id: it.vehicle_id || '',
+      vehicle_name: it.vehicle_name || (it.vehicle_id ? getVehicleName(it.vehicle_id) : ''),
+      price_table_id: it.price_table_id || null,
+      price_table_entry_id: it.price_table_entry_id || null,
+      commercial_format_id: null,
+      entry_type: it.entry_type || 'avulso',
+      item_name: it.name || it.format_label || 'Veiculação',
+      format_label: it.format_label || it.name || '',
+      frequency_schedule: '',
+      delivery_summary: it.billing_type === 'cpm' ? 'CPM' : '',
+      description: it.observations || '',
+      duration_label: it.duration_label || '',
+      conversion_multiplier: mult,
+      quantity: qty,
+      table_unit_price: basePrice,
+      unit_price: unitEff,
+      gross_total: afterItem,
+      share_percent: 0,
+      net_total: 0,
+    };
+  }
+
+  function __cloneAllocItemForPeriod(it, periodIdx) {
+    return {
+      period_index: Number(periodIdx) || 0,
+      vehicle_id: it.vehicle_id || '',
+      vehicle_name: it.vehicle?.name || it.vehicle_name || '',
+      price_table_id: it.price_table_id || null,
+      price_table_entry_id: it.price_table_entry_id || null,
+      commercial_format_id: it.commercial_format_id || null,
+      entry_type: it.entry_type || null,
+      item_name: it.item_name || it.format_label || 'Veiculação',
+      format_label: it.format_label || it.item_name || '',
+      frequency_schedule: it.frequency_schedule || '',
+      delivery_summary: it.delivery_summary || '',
+      description: it.description || '',
+      duration_label: it.duration_label || '',
+      conversion_multiplier: Number(it.conversion_multiplier) || 1,
+      quantity: Number(it.quantity) || 1,
+      table_unit_price: Number(it.table_unit_price) || 0,
+      unit_price: Number(it.unit_price) || 0,
+      gross_total: Number(it.gross_total) || 0,
+      share_percent: 0,
+      net_total: 0,
+    };
+  }
+
+  function __openAllocImportModal() {
+    const old = document.getElementById('allocImportModal');
+    if (old) old.remove();
+
+    const sources = [];
+    (state.allocations || []).forEach((a) => {
+      const items = Array.isArray(a.items) ? a.items : [];
+      if (!items.length) return;
+      sources.push({
+        key: 'alloc:' + a.id,
+        kind: 'allocation',
+        badge: 'Rateio',
+        badgeBg: '#e0e7ff',
+        badgeFg: '#3730a3',
+        title: `${a.code ? a.code + ' — ' : ''}${a.title || 'Rateio #' + a.id}`,
+        client: a.client?.name || a.client_name || 'Sem cliente',
+        items: items.map((it) => ({
+          label: it.item_name || it.format_label || 'Veiculação',
+          sub: [it.vehicle?.name || it.vehicle_name, it.duration_label, `${it.quantity || 0}x`, it.period_label].filter(Boolean).join(' · '),
+          raw: it,
+        })),
+      });
+    });
+
+    (state.pricingPlans || []).forEach((p) => {
+      const items = Array.isArray(p.items) ? p.items : [];
+      if (!items.length) return;
+      sources.push({
+        key: 'prc:' + p.id,
+        kind: 'pricing',
+        badge: 'Precificação',
+        badgeBg: '#fef3c7',
+        badgeFg: '#92400e',
+        title: p.title || ('Plano #' + p.id),
+        client: p.client?.name || p.client_name || 'Sem cliente',
+        items: items.map((it) => ({
+          label: it.name || it.format_label || 'Item',
+          sub: [it.vehicle_name, it.duration_label, `${it.quantity || 0}x`, it.period_label].filter(Boolean).join(' · '),
+          raw: it,
+        })),
+      });
+    });
+
+    const pIdx = Number(state.activePeriod) || 0;
+    const pLabel = state.current?.periods?.[pIdx]?.label || `Período ${pIdx + 1}`;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'allocImportModal';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+
+    overlay.innerHTML = `
+      <div style="background:#fff;border-radius:14px;max-width:920px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px rgba(15,23,42,.3);font-family:inherit;">
+        <div style="padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#f8fafc;">
+          <div>
+            <div style="font-size:15px;font-weight:800;color:#0f172a;">Importar Itens para: ${esc(pLabel)}</div>
+            <div style="font-size:12px;color:#64748b;">Copie todos ou apenas os itens marcados de qualquer Rateio ou Precificação salvo</div>
+          </div>
+          <button type="button" data-close style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:5px 10px;font-weight:700;cursor:pointer;">✕</button>
+        </div>
+        <div style="padding:10px 18px;border-bottom:1px solid #e2e8f0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <input type="text" id="allocImpSearch" placeholder="Buscar por título, código RAT ou cliente..." style="flex:1;min-width:210px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;" />
+          <select id="allocImpKind" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;font-weight:600;">
+            <option value="all">Todos (Rateio + Precificação)</option>
+            <option value="allocation">Somente Gestão de Rateio</option>
+            <option value="pricing">Somente Precificações</option>
+          </select>
+        </div>
+        <div style="display:grid;grid-template-columns:minmax(240px,1fr) minmax(300px,1.35fr);flex:1;min-height:300px;overflow:hidden;">
+          <div id="allocImpList" style="border-right:1px solid #e2e8f0;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:6px;background:#f8fafc;"></div>
+          <div style="display:flex;flex-direction:column;overflow:hidden;">
+            <div style="padding:8px 14px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;font-size:12px;background:#fff;">
+              <strong id="allocImpSelTitle" style="color:#0f172a;">Selecione um plano à esquerda</strong>
+              <div style="display:flex;gap:8px;">
+                <button type="button" id="allocImpAll" style="font-size:11.5px;color:#2563eb;font-weight:700;background:none;border:none;cursor:pointer;">Marcar todos</button>
+                <button type="button" id="allocImpNone" style="font-size:11.5px;color:#64748b;font-weight:700;background:none;border:none;cursor:pointer;">Limpar</button>
+              </div>
+            </div>
+            <div id="allocImpItems" style="flex:1;overflow-y:auto;padding:10px 14px;display:flex;flex-direction:column;gap:6px;"></div>
+          </div>
+        </div>
+        <div style="padding:12px 18px;border-top:1px solid #e2e8f0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#f8fafc;">
+          <div style="display:flex;gap:14px;font-size:12.5px;font-weight:600;color:#334155;">
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="radio" name="allocImpMode" value="append" checked /> Adicionar ao período ativo</label>
+            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="radio" name="allocImpMode" value="replace" /> Substituir itens do período ativo</label>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" data-close style="padding:8px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;font-weight:700;font-size:12.5px;cursor:pointer;">Cancelar</button>
+            <button type="button" id="allocImpConfirm" style="padding:8px 16px;border-radius:8px;border:none;background:#0f766e;color:#fff;font-weight:700;font-size:12.5px;cursor:pointer;">Copiar Itens Selecionados</button>
+          </div>
+        </div>
+      </div>`;
+
+    document.body.appendChild(overlay);
+
+    let selectedSource = null;
+    const listEl = overlay.querySelector('#allocImpList');
+    const itemsEl = overlay.querySelector('#allocImpItems');
+    const titleEl = overlay.querySelector('#allocImpSelTitle');
+    const searchEl = overlay.querySelector('#allocImpSearch');
+    const kindEl = overlay.querySelector('#allocImpKind');
+
+    function renderItemsList() {
+      if (!selectedSource) {
+        titleEl.textContent = 'Selecione um plano à esquerda';
+        itemsEl.innerHTML = '<div style="font-size:12px;color:#94a3b8;padding:18px 4px;">Escolha um Rateio ou Precificação na lista ao lado para visualizar e escolher os itens.</div>';
+        return;
+      }
+      titleEl.textContent = `${selectedSource.title} (${selectedSource.items.length} itens)`;
+      itemsEl.innerHTML = selectedSource.items.map((it, idx) => `
+        <label style="display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;cursor:pointer;">
+          <input type="checkbox" class="alloc-imp-chk" value="${idx}" checked style="margin-top:2px;" />
+          <div style="min-width:0;">
+            <div style="font-size:12.5px;font-weight:700;color:#0f172a;">${esc(it.label)}</div>
+            <div style="font-size:11.5px;color:#64748b;">${esc(it.sub || 'Sem detalhes')}</div>
+          </div>
+        </label>`).join('');
+    }
+
+    function renderSources() {
+      const q = (searchEl.value || '').toLowerCase().trim();
+      const k = kindEl.value;
+      const filtered = sources.filter((s) => {
+        if (k !== 'all' && s.kind !== k) return false;
+        if (q && !`${s.title} ${s.client}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      if (!filtered.length) {
+        listEl.innerHTML = '<div style="font-size:12px;color:#94a3b8;padding:14px;">Nenhum plano com itens encontrado.</div>';
+        return;
+      }
+      listEl.innerHTML = filtered.map((s) => {
+        const active = selectedSource && selectedSource.key === s.key;
+        return `<button type="button" data-src-key="${esc(s.key)}" style="text-align:left;padding:9px 10px;border-radius:8px;border:1px solid ${active ? '#0f766e' : '#e2e8f0'};background:${active ? '#f0fdfa' : '#fff'};cursor:pointer;width:100%;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px;">
+            <span style="font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:${s.badgeBg};color:${s.badgeFg};">${s.badge}</span>
+            <span style="font-size:10.5px;color:#64748b;font-weight:700;">${s.items.length} item(ns)</span>
+          </div>
+          <div style="font-size:12.5px;font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(s.title)}</div>
+          <div style="font-size:11px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(s.client)}</div>
+        </button>`;
+      }).join('');
+    }
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay || e.target.closest('[data-close]')) {
+        overlay.remove();
+        return;
+      }
+      const srcBtn = e.target.closest('[data-src-key]');
+      if (srcBtn) {
+        selectedSource = sources.find((s) => s.key === srcBtn.dataset.srcKey) || null;
+        renderSources();
+        renderItemsList();
+      }
+    });
+
+    searchEl.addEventListener('input', renderSources);
+    kindEl.addEventListener('change', renderSources);
+    overlay.querySelector('#allocImpAll').addEventListener('click', () => {
+      overlay.querySelectorAll('.alloc-imp-chk').forEach((c) => { c.checked = true; });
+    });
+    overlay.querySelector('#allocImpNone').addEventListener('click', () => {
+      overlay.querySelectorAll('.alloc-imp-chk').forEach((c) => { c.checked = false; });
+    });
+
+    overlay.querySelector('#allocImpConfirm').addEventListener('click', () => {
+      if (!selectedSource) {
+        toast('Selecione um plano de origem primeiro.');
+        return;
+      }
+      const chosenIdxs = Array.from(overlay.querySelectorAll('.alloc-imp-chk:checked')).map((c) => Number(c.value));
+      if (!chosenIdxs.length) {
+        toast('Marque pelo menos 1 item para copiar.');
+        return;
+      }
+
+      const mode = overlay.querySelector('input[name="allocImpMode"]:checked')?.value || 'append';
+      const copied = chosenIdxs.map((i) => {
+        const raw = selectedSource.items[i].raw;
+        return selectedSource.kind === 'allocation'
+          ? __cloneAllocItemForPeriod(raw, pIdx)
+          : __convertPricingItemToAlloc(raw, pIdx);
+      });
+
+      if (!state.current) state.current = emptyAllocation();
+      if (!Array.isArray(state.current.items)) state.current.items = [];
+
+      if (mode === 'replace') {
+        state.current.items = state.current.items
+          .filter((it) => Number(it.period_index || 0) !== pIdx)
+          .concat(copied);
+      } else {
+        state.current.items = state.current.items.concat(copied);
+      }
+
+      recalculateAll();
+      renderAll();
+      overlay.remove();
+      toast(`${copied.length} item(ns) copiado(s) para ${pLabel}!`);
+    });
+
+    if (sources.length) selectedSource = sources[0];
+    renderSources();
+    renderItemsList();
+  }
+
+  (function __bindCopyAndDuplicateAlloc() {
+    const btnDup = $('btnDupAlloc');
+    if (btnDup) {
+      btnDup.addEventListener('click', () => {
+        if (!state.current || !Array.isArray(state.current.items) || !state.current.items.length) {
+          toast('Abra ou monte um rateio com itens antes de duplicar.');
+          return;
+        }
+        const clone = JSON.parse(JSON.stringify(state.current));
+        clone.id = null;
+        clone.code = null;
+        clone.status = 'draft';
+        clone.pi_numbers = '';
+        clone.plan_proposal_id = null;
+        clone.pricing_plan_id = null;
+        clone.client_id = '';
+        clone.client_name = '';
+        clone.agency_id = '';
+        clone.agency_name = '';
+        const cleanTitle = String(clone.title || '').replace(/\s*\(Cópia\)\s*$/i, '').trim();
+        clone.title = (cleanTitle || 'Novo Rateio') + ' (Cópia)';
+        if (clone.campaign_name) {
+          const cleanCamp = String(clone.campaign_name).replace(/\s*\(Cópia\)\s*$/i, '').trim();
+          clone.campaign_name = cleanCamp + ' (Cópia)';
+        }
+        state.current = clone;
+        recalculateAll();
+        renderAll();
+        toast('Rateio duplicado! Troque o cliente, ajuste os itens e clique em Salvar Rateio.');
+      });
+    }
+
+    const btnCopy = $('btnCopyItemsAlloc');
+    if (btnCopy) {
+      btnCopy.addEventListener('click', async () => {
+        if (!Array.isArray(state.pricingPlans)) {
+          try {
+            const res = await fetch('/api/portal/rateios/bootstrap', { headers: { Accept: 'application/json' } });
+            const d = await res.json();
+            state.pricingPlans = d.pricingPlans || [];
+          } catch (_) {
+            state.pricingPlans = [];
+          }
+        }
+        __openAllocImportModal();
+      });
+    }
+  })();
 })();

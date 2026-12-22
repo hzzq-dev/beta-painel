@@ -248,17 +248,25 @@ class PiNotificationService
         $linhas = $order->items->map(function ($item) {
             $rawDays = $item->days ?? [];
             $days = [];
-            if (array_is_list($rawDays)) {
-                $days = array_map('intval', $rawDays);
-            } else {
-                foreach ($rawDays as $dayKey => $qty) {
-                    if ((int) $qty > 0) {
-                        $days[] = (int) $dayKey;
+            if (is_array($rawDays) && $rawDays !== []) {
+                if (array_is_list($rawDays)) {
+                    foreach ($rawDays as $d) {
+                        $dInt = (int) $d;
+                        if ($dInt >= 1 && $dInt <= 31) {
+                            $days[$dInt] = min(99, ($days[$dInt] ?? 0) + 1);
+                        }
+                    }
+                } else {
+                    foreach ($rawDays as $dayKey => $qty) {
+                        $dInt = (int) $dayKey;
+                        $qInt = min(99, max(0, (int) $qty));
+                        if ($dInt >= 1 && $dInt <= 31 && $qInt > 0) {
+                            $days[$dInt] = $qInt;
+                        }
                     }
                 }
+                ksort($days, SORT_NUMERIC);
             }
-            $days = array_values(array_unique(array_filter($days, fn ($d) => $d >= 1 and $d <= 31)));
-            sort($days);
 
             return [
                 'peca' => $item->description ?? '',
@@ -270,6 +278,7 @@ class PiNotificationService
                 'dataInicio' => optional($item->start_date)->format('Y-m-d') ?: '',
                 'dataFim' => optional($item->end_date)->format('Y-m-d') ?: '',
                 'custoUnitario' => (float) $item->unit_price,
+                'descontoItem' => (float) ($item->discount_percent ?? 0),
                 'dias' => $days,
             ];
         })->values()->all();
@@ -285,6 +294,7 @@ class PiNotificationService
                 'dataInicio' => optional($order->start_date)->format('Y-m-d') ?: '',
                 'dataFim' => optional($order->end_date)->format('Y-m-d') ?: '',
                 'custoUnitario' => (float) $order->gross_total,
+                'descontoItem' => 0,
                 'dias' => [],
             ];
         }

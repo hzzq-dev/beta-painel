@@ -67,26 +67,58 @@
     $cliLoc = $fmtLoc($pi['cliente'], false);
     $agLoc = $fmtLoc($pi['agencia'], false);
 
+    $normalizeDaysMap = function ($raw): array {
+        $map = [];
+        if (! is_array($raw) || $raw === []) {
+            return $map;
+        }
+        if (array_is_list($raw)) {
+            foreach ($raw as $d) {
+                $dInt = (int) $d;
+                if ($dInt >= 1 && $dInt <= 31) {
+                    $map[$dInt] = min(99, ($map[$dInt] ?? 0) + 1);
+                }
+            }
+        } else {
+            foreach ($raw as $k => $v) {
+                $dInt = (int) $k;
+                $qInt = min(99, max(0, (int) $v));
+                if ($dInt >= 1 && $dInt <= 31 && $qInt > 0) {
+                    $map[$dInt] = $qInt;
+                }
+            }
+        }
+        return $map;
+    };
+
     $totalInsercoes = 0;
     $totalImpressoes = 0;
     $totalPacotes = 0;
     $bruto = 0.0;
 
+    $fmtPct = function (float $v): string {
+        $v = min(100.0, max(0.0, round($v, 2)));
+        return rtrim(rtrim(number_format($v, 2, ',', '.'), '0'), ',') . '%';
+    };
+
     foreach ($pi['linhas'] as $l) {
         $tipo = $l['tipoCobranca'] ?? 'insercao';
-        $unit = (float) ($l['custoUnitario'] ?? 0);
+        $unit = max(0.0, (float) ($l['custoUnitario'] ?? 0));
+        $itemDesc = min(100.0, max(0.0, (float) ($l['descontoItem'] ?? 0)));
         if ($tipo === 'cpm') {
             $imp = max(0, (int) ($l['impressoes'] ?? 0));
             $totalImpressoes += $imp;
-            $bruto += ($imp / 1000) * $unit;
+            $lineGross = ($imp / 1000) * $unit;
         } elseif ($tipo === 'pacote') {
             $totalPacotes += 1;
-            $bruto += $unit;
+            $lineGross = $unit;
         } else {
-            $qtd = count($l['dias'] ?? []);
+            $daysMap = $normalizeDaysMap($l['dias'] ?? []);
+            $qtd = array_sum($daysMap);
             $totalInsercoes += $qtd;
-            $bruto += $qtd * $unit;
+            $lineGross = $qtd * $unit;
         }
+        $bruto += round($lineGross * (1 - ($itemDesc / 100)), 2);
     }
 
     $volParts = [];
@@ -400,14 +432,16 @@
             <table class="grid-table">
                 <thead>
                     <tr style="background:#e2e8f0;">
-                        <th rowspan="2" style="width:13.5%; text-align:left;">PEÇA</th>
-                        <th rowspan="2" style="width:12.5%; font-size:6.4px;">APROVEITAMENTO<br>COMERCIAL</th>
-                        <th rowspan="2" style="width:5%; font-size:6.4px;">MATERIAL</th>
-                        <th rowspan="2" style="width:6.5%; font-size:6.4px;">COLOCAÇÃO</th>
-                        <th colspan="31" style="background:#0f172a; color:#ffffff; font-size:8px; padding:2.5px;">{{ $mesNome }} / {{ $ano }}</th>
-                        <th rowspan="2" style="width:5.2%; font-size:6.3px;">QTD /<br>IMP.</th>
-                        <th rowspan="2" style="width:7.5%; text-align:right; font-size:6.3px;">UNIT. /<br>CPM</th>
-                        <th rowspan="2" style="width:7.64%; text-align:right; font-size:6.3px;">CUSTO<br>TOTAL</th>
+                        <th rowspan="2" style="width:10.5%; text-align:left;">PEÇA</th>
+                        <th rowspan="2" style="width:10.0%; font-size:6.2px;">APROVEITAMENTO<br>COMERCIAL</th>
+                        <th rowspan="2" style="width:4.0%; font-size:6.2px;">MAT.</th>
+                        <th rowspan="2" style="width:5.0%; font-size:6.2px;">COLOCAÇÃO</th>
+                        <th colspan="31" style="background:#0f172a; color:#ffffff; font-size:7.8px; padding:2.5px;">{{ $mesNome }} / {{ $ano }}</th>
+                        <th rowspan="2" style="width:4.5%; font-size:6.0px;">QTD /<br>IMP.</th>
+                        <th rowspan="2" style="width:6.8%; text-align:right; font-size:6.0px;">VLR.<br>TABELA</th>
+                        <th rowspan="2" style="width:4.4%; font-size:6.0px;">DESC.<br>(%)</th>
+                        <th rowspan="2" style="width:7.2%; text-align:right; font-size:6.0px;">VLR. C/<br>DESC.</th>
+                        <th rowspan="2" style="width:7.92%; text-align:right; font-size:6.0px;">CUSTO<br>TOTAL</th>
                     </tr>
                     <tr style="background:#f8fafc;">
                         @for ($d = 1; $d <= 31; $d++)
@@ -416,11 +450,11 @@
                                 $dow = $valid ? (int) date('w', mktime(0, 0, 0, $mes, $d, $ano)) : -1;
                                 $cls = ! $valid ? 'inv' : (($dow === 0 || $dow === 6) ? 'wknd' : '');
                             @endphp
-                            <th class="day-col {{ $cls }}" style="width:1.36%;">{{ $d }}</th>
+                            <th class="day-col {{ $cls }}" style="width:1.28%;">{{ $d }}</th>
                         @endfor
                     </tr>
                     <tr style="background:#f8fafc;">
-                        <th colspan="4" style="text-align:right; font-size:6.6px; color:#64748b; padding-right:3px;">Dia da Semana &rarr;</th>
+                        <th colspan="4" style="text-align:right; font-size:6.5px; color:#64748b; padding-right:3px;">Dia da Semana &rarr;</th>
                         @for ($d = 1; $d <= 31; $d++)
                             @php
                                 $valid = $d <= $daysInMonth;
@@ -429,7 +463,7 @@
                             @endphp
                             <th class="day-col {{ $cls }}" style="color:#475569; font-weight:normal;">{{ $valid ? $dowLetters[$dow] : '' }}</th>
                         @endfor
-                        <th colspan="3"></th>
+                        <th colspan="5"></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -437,20 +471,24 @@
                         @php
                             $l = $allLines[$rIdx];
                             $tipo = $l['tipoCobranca'] ?? 'insercao';
-                            $unit = (float) ($l['custoUnitario'] ?? 0);
-                            $dias = $l['dias'] ?? [];
+                            $unit = max(0.0, (float) ($l['custoUnitario'] ?? 0));
+                            $itemDesc = min(100.0, max(0.0, (float) ($l['descontoItem'] ?? 0)));
+                            $unitNet = round($unit * (1 - ($itemDesc / 100)), 2);
+                            $daysMap = $normalizeDaysMap($l['dias'] ?? []);
+                            $qtdInsercoes = array_sum($daysMap);
                             $imp = max(0, (int) ($l['impressoes'] ?? 0));
                             $dIni = $fmtDate($l['dataInicio'] ?? ($pi['inicio'] ?? ''));
                             $dFim = $fmtDate($l['dataFim'] ?? ($pi['termino'] ?? ''));
                             $periodoStr = ($dIni && $dFim) ? "{$dIni} a {$dFim}" : ($dIni ?: ($dFim ?: 'A definir'));
 
                             if ($tipo === 'cpm') {
-                                $sub = ($imp / 1000) * $unit;
+                                $lineGross = ($imp / 1000) * $unit;
                             } elseif ($tipo === 'pacote') {
-                                $sub = $unit;
+                                $lineGross = $unit;
                             } else {
-                                $sub = count($dias) * $unit;
+                                $lineGross = $qtdInsercoes * $unit;
                             }
+                            $sub = round($lineGross * (1 - ($itemDesc / 100)), 2);
                         @endphp
                         <tr>
                             <td class="fb">{{ $l['peca'] }}</td>
@@ -469,6 +507,8 @@
                                     R$ {{ number_format($unit, 2, ',', '.') }}
                                     <span class="sub-meta">CPM</span>
                                 </td>
+                                <td class="tc">{{ $fmtPct($itemDesc) }}</td>
+                                <td class="tr">R$ {{ number_format($unitNet, 2, ',', '.') }}</td>
                             @elseif ($tipo === 'pacote')
                                 <td colspan="31" class="period-bar">
                                     PERÍODO: {{ $periodoStr }} &bull; VALOR FECHADO / PACOTE
@@ -481,18 +521,22 @@
                                     R$ {{ number_format($unit, 2, ',', '.') }}
                                     <span class="sub-meta">fechado</span>
                                 </td>
+                                <td class="tc">{{ $fmtPct($itemDesc) }}</td>
+                                <td class="tr">R$ {{ number_format($unitNet, 2, ',', '.') }}</td>
                             @else
                                 @for ($d = 1; $d <= 31; $d++)
                                     @php
                                         $valid = $d <= $daysInMonth;
                                         $dow = $valid ? (int) date('w', mktime(0, 0, 0, $mes, $d, $ano)) : -1;
                                         $cls = ! $valid ? 'inv' : (($dow === 0 || $dow === 6) ? 'wknd' : '');
-                                        $marked = $valid && in_array($d, $dias, true);
+                                        $dayQty = $valid ? (int) ($daysMap[$d] ?? 0) : 0;
                                     @endphp
-                                    <td class="day-col fb {{ $cls }}">{{ $marked ? 'X' : '' }}</td>
+                                    <td class="day-col fb {{ $cls }}">{{ $dayQty > 0 ? $dayQty : '' }}</td>
                                 @endfor
-                                <td class="tc fb">{{ count($dias) }}</td>
+                                <td class="tc fb">{{ $qtdInsercoes }}</td>
                                 <td class="tr">R$ {{ number_format($unit, 2, ',', '.') }}</td>
+                                <td class="tc">{{ $fmtPct($itemDesc) }}</td>
+                                <td class="tr">R$ {{ number_format($unitNet, 2, ',', '.') }}</td>
                             @endif
                             <td class="tr fb">R$ {{ number_format($sub, 2, ',', '.') }}</td>
                         </tr>
@@ -502,13 +546,13 @@
                     @if ($isLastPage)
                         <tr style="background:#e2e8f0; font-weight:bold;">
                             <td colspan="35" style="text-align:right; padding-right:6px;">TOTAL CONTRATADO &rarr;</td>
-                            <td class="tc" style="background:#dbeafe; font-size:6.6px;">{{ $volumeResumo }}</td>
-                            <td style="text-align:right; font-size:6.8px; color:#475569;">SUBTOTAL:</td>
+                            <td class="tc" style="background:#dbeafe; font-size:6.4px;">{{ $volumeResumo }}</td>
+                            <td colspan="3" style="text-align:right; font-size:6.6px; color:#475569;">SUBTOTAL:</td>
                             <td class="tr" style="background:#dbeafe;">R$ {{ number_format($bruto, 2, ',', '.') }}</td>
                         </tr>
                     @else
                         <tr style="background:#f8fafc;">
-                            <td colspan="38" style="text-align:right; font-size:6.8px; color:#475569; font-style:italic; padding:2.5px 6px;">Continua na próxima página...</td>
+                            <td colspan="40" style="text-align:right; font-size:6.8px; color:#475569; font-style:italic; padding:2.5px 6px;">Continua na próxima página...</td>
                         </tr>
                     @endif
                 </tfoot>

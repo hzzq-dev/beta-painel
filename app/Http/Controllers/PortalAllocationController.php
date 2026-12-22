@@ -7,6 +7,8 @@ use App\Models\Client;
 use App\Models\InsertionOrder;
 use App\Models\InvoicingType;
 use App\Models\PlanAllocation;
+use App\Models\PricingPlan;
+use App\Services\PricingAllocationSyncService;
 use App\Models\PlanProduct;
 use App\Models\PlanProposal;
 use App\Models\PriceTable;
@@ -106,6 +108,15 @@ class PortalAllocationController extends Controller
 
         $allocations = $allocationsQuery->limit(100)->get();
 
+                $pricingPlansQ = PricingPlan::with(['client:id,name,trade_name'])->orderByDesc('updated_at');
+        if (! $user->isAdminOrManager() && ! $user->isPlanningAdmin()) {
+            $pricingPlansQ->where(function ($q) use ($user) {
+                $q->where('created_by', $user->id)
+                    ->orWhere('executive_id', $user->id);
+            });
+        }
+        $pricingPlans = $pricingPlansQ->limit(100)->get();
+
         return response()->json([
             'vehicles' => $vehicles,
             'priceTables' => $priceTables,
@@ -117,6 +128,7 @@ class PortalAllocationController extends Controller
             'executives' => $executives,
             'proposals' => $proposals,
             'allocations' => $allocations,
+            'pricingPlans' => $pricingPlans,
         ]);
     }
 
@@ -568,6 +580,41 @@ class PortalAllocationController extends Controller
             'ok' => true,
             'message' => count($created) . ' PI(s) gerada(s) por emissora e competência.',
             'orders' => $created,
+        ]);
+    }
+
+    public function syncToPricing(Request $request, PlanAllocation $planAllocation, PricingAllocationSyncService $sync): JsonResponse
+    {
+        $user = $request->user();
+        $this->authorizePortalAllocation($user);
+
+        $mode = (string) $request->input('mode', 'auto');
+        $existing = $planAllocation->pricing_plan_id ? PricingPlan::find($planAllocation->pricing_plan_id) : null;
+
+        if ($mode === 'check') {
+            return response()->json([
+                'ok' => true,
+                'linked' => (bool) $existing,
+                'pricing_plan_id' => $existing?->id,
+                'pricing_plan_title' => $existing?->title,
+                'url' => $existing ? route('portal.pricing.index', ['open' => $existing->id]) : null,
+            ]);
+        }
+
+        try {
+            $res = $sync->syncToPricing($planAllocation, $user, $mode === 'create');
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        $plan = $res['plan'];
+
+        return response()->json([
+            'ok' => true,
+            'action' => $res['action'],
+            'pricing_plan_id' => $plan->id,
+            'pricing_plan_title' => $plan->title,
+            'url' => route('portal.pricing.index', ['open' => $plan->id]),
         ]);
     }
 }

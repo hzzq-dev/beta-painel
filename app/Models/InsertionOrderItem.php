@@ -56,8 +56,10 @@ class InsertionOrderItem extends Model
                 $item->total_insertions = 1;
                 $gross = (float) $item->unit_price;
             } else {
-                $days = $item->days ?? [];
-                if (array_is_list($days)) {
+                $days = is_array($item->days) ? $item->days : [];
+                if ($days === []) {
+                    $insertions = 0;
+                } elseif (array_is_list($days)) {
                     $insertions = count($days);
                 } else {
                     $insertions = array_sum(array_map('intval', $days));

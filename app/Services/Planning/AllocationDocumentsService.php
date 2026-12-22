@@ -308,14 +308,16 @@ class AllocationDocumentsService
         $intro = "Informo para fins de lançamento no faturamento de {$competenciasTexto} que os valores de divisão deste cliente ficarão da seguinte forma:";
         $body .= $p($intro, ['size' => 22, 'after' => 220]);
 
-        // Tabela Emissora x Períodos (líquidos)
-        $colCount = 1 + count($periods);
+        // Tabela Emissora x Períodos (líquidos) + Total consolidado por mídia
+        $showTotalCol = count($periods) > 1;
+        $dataColCount = count($periods) + ($showTotalCol ? 1 : 0);
+        $colCount = 1 + $dataColCount;
         $totalTwips = 9360; // ~16.5cm útil em A4
-        $firstColTwips = $colCount === 2 ? 4680 : 3100;
-        $otherColTwips = (int) floor(($totalTwips - $firstColTwips) / max(1, count($periods)));
+        $firstColTwips = $colCount === 2 ? 4680 : ($colCount >= 5 ? 2400 : 2800);
+        $otherColTwips = (int) floor(($totalTwips - $firstColTwips) / max(1, $dataColCount));
 
         $gridXml = "<w:tblGrid><w:gridCol w:w=\"{$firstColTwips}\"/>";
-        for ($i = 0; $i < count($periods); $i++) {
+        for ($i = 0; $i < $dataColCount; $i++) {
             $gridXml .= "<w:gridCol w:w=\"{$otherColTwips}\"/>";
         }
         $gridXml .= '</w:tblGrid>';
@@ -335,6 +337,9 @@ class AllocationDocumentsService
             $hdr = mb_strtoupper($per['label']) . '  (líquidos)';
             $tblRows .= $cellXml($hdr, $otherColTwips, 'center', true, 'F1F5F9');
         }
+        if ($showTotalCol) {
+            $tblRows .= $cellXml('TOTAL  (líquidos)', $otherColTwips, 'center', true, 'E2E8F0');
+        }
         $tblRows .= '</w:tr>';
 
         foreach ($rows as $row) {
@@ -344,15 +349,27 @@ class AllocationDocumentsService
                 $valFmt = 'R$ ' . number_format((float) ($row['values'][$pIdx] ?? 0), 2, ',', '.');
                 $tblRows .= $cellXml($valFmt, $otherColTwips, 'center', false, null);
             }
+            if ($showTotalCol) {
+                $rowTotal = isset($row['total'])
+                    ? (float) $row['total']
+                    : round(array_sum(array_map('floatval', $row['values'] ?? [])), 2);
+                $rowTotFmt = 'R$ ' . number_format($rowTotal, 2, ',', '.');
+                $tblRows .= $cellXml($rowTotFmt, $otherColTwips, 'center', true, 'F8FAFC');
+            }
             $tblRows .= '</w:tr>';
         }
 
         // Linha final: Valor (líquido)
+        $grandTotal = round(array_sum(array_map(fn ($p) => (float) ($p['net_total'] ?? 0), $periods)), 2);
         $tblRows .= '<w:tr><w:trPr><w:cantSplit/></w:trPr>';
         $tblRows .= $cellXml('Valor (líquido)', $firstColTwips, 'center', true, 'F8FAFC');
         foreach ($periods as $per) {
             $totFmt = 'R$ ' . number_format((float) $per['net_total'], 2, ',', '.');
             $tblRows .= $cellXml($totFmt, $otherColTwips, 'center', true, 'F8FAFC');
+        }
+        if ($showTotalCol) {
+            $grandTotFmt = 'R$ ' . number_format($grandTotal, 2, ',', '.');
+            $tblRows .= $cellXml($grandTotFmt, $otherColTwips, 'center', true, 'E2E8F0');
         }
         $tblRows .= '</w:tr>';
 

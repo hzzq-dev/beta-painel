@@ -25,6 +25,7 @@ class PlanAllocation extends Model
         'executive_id',
         'created_by',
         'plan_proposal_id',
+        'pricing_plan_id',
         'billing_type',
         'period_label',
         'start_date',
@@ -102,5 +103,10 @@ class PlanAllocation extends Model
     public function proposal(): BelongsTo
     {
         return $this->belongsTo(PlanProposal::class, 'plan_proposal_id');
+    }
+
+    public function pricingPlan(): BelongsTo
+    {
+        return $this->belongsTo(PricingPlan::class, 'pricing_plan_id');
     }
 }

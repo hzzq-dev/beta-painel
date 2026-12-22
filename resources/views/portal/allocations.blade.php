@@ -173,10 +173,13 @@
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" id="btnNewAlloc" class="btn-r">+ Novo</button>
         <button type="button" id="btnSaveAlloc" class="btn-r btn-r-primary">Salvar Rateio</button>
+        <button type="button" id="btnDupAlloc" class="btn-r" style="background:#0284c7;color:#fff;border-color:#0369a1;">⎘ Duplicar p/ Outro Cliente</button>
+        <button type="button" id="btnCopyItemsAlloc" class="btn-r" style="background:#f8fafc;color:#1e293b;border-color:#cbd5e1;">＋ Importar Itens...</button>
         <a href="#" id="btnExcelAlloc" class="btn-r btn-r-teal" style="display:none;">Excel Rateio (.xlsx)</a>
         <a href="#" id="btnMemoDocx" class="btn-r btn-r-indigo" style="display:none;">Memorando (.docx)</a>
         <a href="#" id="btnPrintAlloc" target="_blank" class="btn-r" style="display:none;">Imprimir / PDF</a>
         <button type="button" id="btnConvertPis" class="btn-r btn-r-amber" style="display:none;">Gerar PIs</button>
+        <button type="button" id="btnSendToPricing" class="btn-r" style="display:none;background:#0f766e;color:#fff;border-color:#0f766e;">⇄ Enviar p/ Precificação</button>
       </div>
     </div>
 

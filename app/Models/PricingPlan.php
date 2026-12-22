@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class PricingPlan extends Model
 {
@@ -117,4 +119,7 @@ class PricingPlan extends Model
     public function agency(): BelongsTo { return $this->belongsTo(Agency::class); }
     public function executive(): BelongsTo { return $this->belongsTo(User::class, 'executive_id'); }
     public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
+
+    public function allocations(): HasMany { return $this->hasMany(PlanAllocation::class, 'pricing_plan_id'); }
+    public function latestAllocation(): HasOne { return $this->hasOne(PlanAllocation::class, 'pricing_plan_id')->latestOfMany('id'); }
 }

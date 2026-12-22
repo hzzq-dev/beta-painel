@@ -92,6 +92,7 @@ class PortalInsertionOrderController extends Controller
             'linhas.*.dataInicio' => ['nullable', 'date'],
             'linhas.*.dataFim' => ['nullable', 'date'],
             'linhas.*.custoUnitario' => ['nullable', 'numeric', 'min:0'],
+            'linhas.*.descontoItem' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'linhas.*.dias' => ['nullable', 'array'],
         ]);
 
@@ -164,6 +165,7 @@ class PortalInsertionOrderController extends Controller
             $piNumber,
             $manualNumero,
             $isAgency,
+            $invoicingTypeId,
             $vehicleId,
             $clientId,
             $agencyId,
@@ -214,14 +216,26 @@ class PortalInsertionOrderController extends Controller
                 $days = [];
 
                 if ($pricingModel === 'insercao') {
-                    foreach (($line['dias'] ?? []) as $d) {
-                        $dInt = (int) $d;
-                        if ($dInt >= 1 && $dInt <= 31) {
-                            $days[] = $dInt;
+                    $rawDias = $line['dias'] ?? [];
+                    if (is_array($rawDias) && $rawDias !== []) {
+                        if (array_is_list($rawDias)) {
+                            foreach ($rawDias as $d) {
+                                $dInt = (int) $d;
+                                if ($dInt >= 1 && $dInt <= 31) {
+                                    $days[$dInt] = min(99, ($days[$dInt] ?? 0) + 1);
+                                }
+                            }
+                        } else {
+                            foreach ($rawDias as $dayKey => $qty) {
+                                $dInt = (int) $dayKey;
+                                $qInt = min(99, max(0, (int) $qty));
+                                if ($dInt >= 1 && $dInt <= 31 && $qInt > 0) {
+                                    $days[$dInt] = $qInt;
+                                }
+                            }
                         }
+                        ksort($days, SORT_NUMERIC);
                     }
-                    $days = array_values(array_unique($days));
-                    sort($days);
                 }
 
                 $formatName = trim((string) ($line['aproveitamento'] ?? ''));
@@ -241,7 +255,7 @@ class PortalInsertionOrderController extends Controller
                     'start_date' => in_array($pricingModel, ['cpm', 'pacote'], true) ? ($line['dataInicio'] ?: null) : null,
                     'end_date' => in_array($pricingModel, ['cpm', 'pacote'], true) ? ($line['dataFim'] ?: null) : null,
                     'unit_price' => (float) ($line['custoUnitario'] ?? 0),
-                    'discount_percent' => 0,
+                    'discount_percent' => round(min(100, max(0, (float) ($line['descontoItem'] ?? 0))), 2),
                     'days' => $days,
                     'sort_order' => $index + 1,
                 ]);
@@ -830,17 +844,25 @@ class PortalInsertionOrderController extends Controller
         $linhas = $order->items->map(function ($item) {
             $rawDays = $item->days ?? [];
             $days = [];
-            if (array_is_list($rawDays)) {
-                $days = array_map('intval', $rawDays);
-            } else {
-                foreach ($rawDays as $dayKey => $qty) {
-                    if ((int) $qty > 0) {
-                        $days[] = (int) $dayKey;
+            if (is_array($rawDays) && $rawDays !== []) {
+                if (array_is_list($rawDays)) {
+                    foreach ($rawDays as $d) {
+                        $dInt = (int) $d;
+                        if ($dInt >= 1 && $dInt <= 31) {
+                            $days[$dInt] = min(99, ($days[$dInt] ?? 0) + 1);
+                        }
+                    }
+                } else {
+                    foreach ($rawDays as $dayKey => $qty) {
+                        $dInt = (int) $dayKey;
+                        $qInt = min(99, max(0, (int) $qty));
+                        if ($dInt >= 1 && $dInt <= 31 && $qInt > 0) {
+                            $days[$dInt] = $qInt;
+                        }
                     }
                 }
+                ksort($days, SORT_NUMERIC);
             }
-            $days = array_values(array_unique(array_filter($days, fn ($d) => $d >= 1 && $d <= 31)));
-            sort($days);
 
             return [
                 'peca' => $item->description ?? '',
@@ -852,6 +874,7 @@ class PortalInsertionOrderController extends Controller
                 'dataInicio' => optional($item->start_date)->format('Y-m-d') ?: '',
                 'dataFim' => optional($item->end_date)->format('Y-m-d') ?: '',
                 'custoUnitario' => (float) $item->unit_price,
+                'descontoItem' => (float) ($item->discount_percent ?? 0),
                 'dias' => $days,
             ];
         })->values()->all();
@@ -867,6 +890,7 @@ class PortalInsertionOrderController extends Controller
                 'dataInicio' => '',
                 'dataFim' => '',
                 'custoUnitario' => 0,
+                'descontoItem' => 0,
                 'dias' => [],
             ];
         }

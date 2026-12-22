@@ -352,17 +352,74 @@
     }
   }
 
+  function clampDayQty(val) {
+    const n = parseInt(String(val ?? '').replace(/\D/g, ''), 10);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.min(99, n);
+  }
+
+  function normalizeDaysMap(raw) {
+    const map = {};
+    if (Array.isArray(raw)) {
+      raw.forEach((d) => {
+        const dInt = parseInt(d, 10);
+        if (dInt >= 1 && dInt <= 31) {
+          map[dInt] = Math.min(99, (map[dInt] || 0) + 1);
+        }
+      });
+    } else if (raw && typeof raw === 'object') {
+      Object.keys(raw).forEach((k) => {
+        const dInt = parseInt(k, 10);
+        const q = clampDayQty(raw[k]);
+        if (dInt >= 1 && dInt <= 31 && q > 0) {
+          map[dInt] = q;
+        }
+      });
+    }
+    return map;
+  }
+
+  function getLineInsertions(l) {
+    const map = normalizeDaysMap(l && l.dias);
+    return Object.values(map).reduce((acc, q) => acc + (Number(q) || 0), 0);
+  }
+
+  function getLineActiveDaysCount(l) {
+    return Object.keys(normalizeDaysMap(l && l.dias)).length;
+  }
+
+  function clampItemDiscount(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    if (n >= 100) return 100;
+    return Math.round(n * 100) / 100;
+  }
+
+  function getLineNetUnit(l) {
+    const unit = Math.max(0, Number(l && l.custoUnitario) || 0);
+    const desc = clampItemDiscount(l && l.descontoItem);
+    return Math.round(unit * (1 - desc / 100) * 100) / 100;
+  }
+
+  function fmtPct(val) {
+    const n = clampItemDiscount(val);
+    return n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + '%';
+  }
+
   function calcLineSubtotal(l) {
     const tipo = l.tipoCobranca || 'insercao';
-    const unit = Number(l.custoUnitario) || 0;
+    const unit = Math.max(0, Number(l.custoUnitario) || 0);
+    const desc = clampItemDiscount(l.descontoItem);
+    let gross = 0;
     if (tipo === 'cpm') {
       const imp = Math.max(0, Number(l.impressoes) || 0);
-      return (imp / 1000) * unit;
+      gross = (imp / 1000) * unit;
+    } else if (tipo === 'pacote') {
+      gross = unit;
+    } else {
+      gross = getLineInsertions(l) * unit;
     }
-    if (tipo === 'pacote') {
-      return unit;
-    }
-    return (l.dias || []).length * unit;
+    return Math.round(gross * (1 - desc / 100) * 100) / 100;
   }
 
   function calcTotals(targetPi) {
@@ -379,7 +436,7 @@
       } else if (tipo === 'pacote') {
         pacotes += 1;
       } else {
-        insercoes += (l.dias || []).length;
+        insercoes += getLineInsertions(l);
       }
       bruto += calcLineSubtotal(l);
     });
@@ -403,8 +460,17 @@
     pi.linhas.forEach((l) => {
       const tipo = l.tipoCobranca || 'insercao';
       if (tipo === 'insercao') {
-        l.dias = (l.dias || []).filter((d) => d >= 1 && d <= maxD);
-        l.dias.forEach((d) => isoDates.push(`${pi.ano}-${pad2(pi.mes)}-${pad2(d)}`));
+        const map = normalizeDaysMap(l.dias);
+        const filtered = {};
+        Object.keys(map).forEach((k) => {
+          const d = Number(k);
+          const q = clampDayQty(map[k]);
+          if (d >= 1 && d <= maxD && q > 0) {
+            filtered[d] = q;
+            isoDates.push(`${pi.ano}-${pad2(pi.mes)}-${pad2(d)}`);
+          }
+        });
+        l.dias = filtered;
       } else {
         if (l.dataInicio) isoDates.push(l.dataInicio);
         if (l.dataFim) isoDates.push(l.dataFim);
@@ -587,14 +653,20 @@
       } else if (tipo === 'pacote') {
         summaryEl.innerHTML = `<strong>Valor Fechado</strong> • <strong style="color:var(--success);">${fmtBRL(sub)}</strong>`;
       } else {
-        summaryEl.innerHTML = `<strong>${(l.dias || []).length}</strong> inser. • <strong style="color:var(--success);">${fmtBRL(sub)}</strong>`;
+        const ins = getLineInsertions(l);
+        const dCnt = getLineActiveDaysCount(l);
+        summaryEl.innerHTML = `<strong>${ins}</strong> inser. <span style="color:#64748b;font-weight:500;">(${dCnt} ${dCnt === 1 ? 'dia' : 'dias'})</span> • <strong style="color:var(--success);">${fmtBRL(sub)}</strong>`;
       }
     }
 
     if (formulaEl && tipo === 'cpm') {
       const imp = Math.max(0, Number(l.impressoes) || 0);
-      const unit = Number(l.custoUnitario) || 0;
-      formulaEl.textContent = `Cálculo CPM: ${fmtInt(imp)} impressões ÷ 1.000 × ${fmtBRL(unit)} = ${fmtBRL(sub)}`;
+      const unit = Math.max(0, Number(l.custoUnitario) || 0);
+      const desc = clampItemDiscount(l.descontoItem);
+      const netUnit = getLineNetUnit(l);
+      formulaEl.textContent = desc > 0
+        ? `Cálculo CPM: ${fmtInt(imp)} impressões ÷ 1.000 × ${fmtBRL(unit)} (-${fmtPct(desc)} → ${fmtBRL(netUnit)}) = ${fmtBRL(sub)}`
+        : `Cálculo CPM: ${fmtInt(imp)} impressões ÷ 1.000 × ${fmtBRL(unit)} = ${fmtBRL(sub)}`;
     }
 
     const tot = calcTotals();
@@ -679,8 +751,17 @@
         : '';
 
       const priceLabel = tipo === 'cpm'
-        ? 'Valor do CPM (R$ / 1.000)'
-        : (tipo === 'pacote' ? 'Valor Fechado (R$)' : 'Custo Unitário (R$)');
+        ? 'Valor Tabela CPM (R$ / 1.000)'
+        : (tipo === 'pacote' ? 'Valor Tabela Fechado (R$)' : 'Valor Tabela (R$)');
+      const netPriceLabel = tipo === 'cpm'
+        ? 'CPM c/ Desconto (R$)'
+        : (tipo === 'pacote' ? 'Valor Fechado c/ Desc. (R$)' : 'Valor c/ Desconto (R$)');
+      const itemDesc = clampItemDiscount(l.descontoItem);
+      const netUnit = getLineNetUnit(l);
+      const discSaveUnit = Math.max(0, (Number(l.custoUnitario) || 0) - netUnit);
+      const discHintText = itemDesc > 0
+        ? `Desconto de ${fmtBRL(discSaveUnit)} por ${tipo === 'cpm' ? 'CPM' : (tipo === 'pacote' ? 'pacote' : 'inserção')}`
+        : '';
 
       let bottomSection = '';
       if (tipo === 'cpm') {
@@ -723,28 +804,66 @@
           </div>
         `;
       } else {
+        const daysMap = normalizeDaysMap(l.dias);
+        l.dias = daysMap;
+        const batchQty = clampDayQty(l._batchQty || 1) || 1;
+        l._batchQty = batchQty;
+
         let daysHtml = '';
         for (let d = 1; d <= 31; d++) {
           const valid = d <= maxD;
           const dow = valid ? dayOfWeek(pi.ano, pi.mes, d) : -1;
           const wknd = dow === 0 || dow === 6;
-          const marked = valid && (l.dias || []).includes(d);
+          const dayQty = valid ? (daysMap[d] || 0) : 0;
+          const marked = dayQty > 0;
           daysHtml += `
-            <button type="button" class="day-btn ${marked ? 'marked' : wknd ? 'wknd' : ''}" data-day="${idx}:${d}" ${!valid ? 'disabled' : ''}>
-              <span class="d-dow">${valid ? DOW[dow] : '-'}</span>
-              <span class="d-num">${d}</span>
-              <span class="d-x">${marked ? 'X' : ''}</span>
-            </button>
+            <div class="day-cell ${marked ? 'marked' : ''} ${wknd ? 'wknd' : ''} ${!valid ? 'is-disabled' : ''}" data-day-cell="${idx}:${d}">
+              <button type="button" class="day-cell-head" data-day="${idx}:${d}" ${!valid ? 'disabled' : ''} title="${valid ? 'Clique para marcar/desmarcar com ' + batchQty + ' inserção(ões)' : ''}">
+                <span class="d-dow">${valid ? DOW[dow] : '-'}</span>
+                <span class="d-num">${d}</span>
+              </button>
+              <input
+                type="text"
+                inputmode="numeric"
+                maxlength="2"
+                class="day-qty-input"
+                data-day-qty="${idx}:${d}"
+                value="${marked ? dayQty : ''}"
+                placeholder="–"
+                aria-label="Inserções no dia ${d}"
+                ${!valid ? 'disabled' : ''}
+              />
+            </div>
           `;
         }
-        bottomSection = `<div class="cal-editor-grid">${daysHtml}</div>`;
+
+        const activeDaysCount = Object.keys(daysMap).length;
+        const totalInsLine = getLineInsertions(l);
+        bottomSection = `
+          <div class="cal-batch-bar">
+            <div class="cal-batch-qty-wrap">
+              <label for="batchQty_${idx}">Qtd/dia (1–99):</label>
+              <input id="batchQty_${idx}" type="text" inputmode="numeric" maxlength="2" class="cal-batch-qty-input" data-batch-qty="${idx}" value="${batchQty}" />
+            </div>
+            <div class="cal-batch-actions">
+              <button type="button" class="cal-batch-btn" data-day-batch="${idx}:all">Todos os dias</button>
+              <button type="button" class="cal-batch-btn" data-day-batch="${idx}:weekdays">Seg–Sex</button>
+              <button type="button" class="cal-batch-btn" data-day-batch="${idx}:weekend">Fim de semana</button>
+              <button type="button" class="cal-batch-btn is-clear" data-day-batch="${idx}:clear">Limpar</button>
+            </div>
+            <span class="cal-batch-meta" data-line-days-meta="${idx}">Dias: <strong>${activeDaysCount}</strong> &bull; Qtd: <strong>${totalInsLine}</strong></span>
+          </div>
+          <div class="cal-editor-grid">${daysHtml}</div>
+        `;
       }
 
+      const lineInsCount = getLineInsertions(l);
+      const lineDaysCount = getLineActiveDaysCount(l);
       const summaryHtml = tipo === 'cpm'
         ? `<strong>${fmtInt(l.impressoes)}</strong> imp. (${((Number(l.impressoes) || 0) / 1000).toLocaleString('pt-BR')} CPM) • <strong style="color:var(--success);">${fmtBRL(total)}</strong>`
         : (tipo === 'pacote'
           ? `<strong>Valor Fechado</strong> • <strong style="color:var(--success);">${fmtBRL(total)}</strong>`
-          : `<strong>${(l.dias || []).length}</strong> inser. • <strong style="color:var(--success);">${fmtBRL(total)}</strong>`);
+          : `<strong>${lineInsCount}</strong> inser. <span style="color:#64748b;font-weight:500;">(${lineDaysCount} ${lineDaysCount === 1 ? 'dia' : 'dias'})</span> • <strong style="color:var(--success);">${fmtBRL(total)}</strong>`);
 
       const isCollapsed = Boolean(l._collapsed);
       const nomeResumo = (l.peca || l.aproveitamento || '').trim();
@@ -785,7 +904,7 @@
               </select>
             </div>
           </div>
-          <div class="grid grid-4" style="margin-top:8px;">
+          <div class="grid grid-3" style="margin-top:8px;">
             <div class="field"><label>Material</label><input data-lf="${idx}:material" type="text" value="${esc(l.material)}" /></div>
             <div class="field"><label>Colocação</label><input data-lf="${idx}:colocacao" type="text" value="${esc(l.colocacao)}" /></div>
             <div class="field">
@@ -795,10 +914,21 @@
               </select>
               ${isCustomConv ? `<input type="number" step="0.01" min="0.01" data-conv-custom="${idx}" value="${curMult}" placeholder="Ex: 0.40" style="margin-top:4px;" />` : ''}
             </div>
+          </div>
+          <div class="grid grid-3" style="margin-top:8px;">
             <div class="field">
               <label>${priceLabel}</label>
               <input data-lf="${idx}:custoUnitario" type="number" min="0" step="0.01" value="${l.custoUnitario}" />
               <div data-conv-hint="${idx}" style="font-size:11px;font-weight:700;color:#1d4ed8;margin-top:2px;min-height:14px;">${esc(convHintText)}</div>
+            </div>
+            <div class="field">
+              <label>Desconto (%)</label>
+              <input data-lf="${idx}:descontoItem" type="number" min="0" max="100" step="0.01" value="${itemDesc}" placeholder="0" />
+            </div>
+            <div class="field">
+              <label>${netPriceLabel}</label>
+              <input data-net-unit="${idx}" type="number" min="0" step="0.01" value="${netUnit.toFixed(2)}" style="font-weight:700;color:#0f766e;" />
+              <div data-disc-hint="${idx}" style="font-size:11px;font-weight:600;color:#0f766e;margin-top:2px;min-height:14px;">${esc(discHintText)}</div>
             </div>
           </div>
           ${bottomSection}
@@ -836,7 +966,10 @@
     pi.linhas.forEach((l, idx) => {
       const tipo = l.tipoCobranca || 'insercao';
       const sub = calcLineSubtotal(l);
-      const unit = Number(l.custoUnitario) || 0;
+      const unit = Math.max(0, Number(l.custoUnitario) || 0);
+      const itemDesc = clampItemDiscount(l.descontoItem);
+      const netUnit = getLineNetUnit(l);
+      const descStr = fmtPct(itemDesc);
       lineMeta.push({
         peca: String(l.peca || ''),
         aprov: String(l.aproveitamento || ''),
@@ -856,8 +989,10 @@
             <td class="tc">${esc(l.material)}</td>
             <td class="tc">${esc(l.colocacao)}</td>
             <td colspan="31" class="pi-period-bar">PERÍODO: ${esc(pStr)} &nbsp;&bull;&nbsp; CPM (${fmtInt(imp)} impressões)</td>
-            <td class="tc fb">${fmtInt(imp)}<div style="font-size:6.5px; font-weight:400; color:#475569;">imp.</div></td>
-            <td class="tr nw">${fmtBRL(unit)}<div style="font-size:6.5px; color:#475569;">CPM</div></td>
+            <td class="tc fb">${fmtInt(imp)}<div style="font-size:6.2px; font-weight:400; color:#475569;">imp.</div></td>
+            <td class="tr nw">${fmtBRL(unit)}<div style="font-size:6.2px; color:#475569;">CPM</div></td>
+            <td class="tc nw">${descStr}</td>
+            <td class="tr nw">${fmtBRL(netUnit)}</td>
             <td class="tr fb nw">${fmtBRL(sub)}</td>
           </tr>
         `);
@@ -872,21 +1007,24 @@
             <td class="tc">${esc(l.material)}</td>
             <td class="tc">${esc(l.colocacao)}</td>
             <td colspan="31" class="pi-period-bar">PERÍODO: ${esc(pStr)} &nbsp;&bull;&nbsp; VALOR FECHADO / PACOTE</td>
-            <td class="tc fb">1<div style="font-size:6.5px; font-weight:400; color:#475569;">pct.</div></td>
-            <td class="tr nw">${fmtBRL(unit)}<div style="font-size:6.5px; color:#475569;">fechado</div></td>
+            <td class="tc fb">1<div style="font-size:6.2px; font-weight:400; color:#475569;">pct.</div></td>
+            <td class="tr nw">${fmtBRL(unit)}<div style="font-size:6.2px; color:#475569;">fechado</div></td>
+            <td class="tc nw">${descStr}</td>
+            <td class="tr nw">${fmtBRL(netUnit)}</td>
             <td class="tr fb nw">${fmtBRL(sub)}</td>
           </tr>
         `);
       } else {
-        const qtd = (l.dias || []).length;
+        const daysMap = normalizeDaysMap(l.dias);
+        const qtd = getLineInsertions(l);
         let dCells = '';
         for (let d = 1; d <= 31; d++) {
           const valid = d <= maxD;
           const dow = valid ? dayOfWeek(pi.ano, pi.mes, d) : -1;
           const wknd = dow === 0 || dow === 6;
-          const marked = valid && (l.dias || []).includes(d);
+          const dayQty = valid ? (daysMap[d] || 0) : 0;
           const cls = !valid ? 'pi-inv' : `pi-day-click ${wknd ? 'pi-wknd' : ''}`;
-          dCells += `<td class="pi-day-col fb ${cls}" ${valid ? `data-pday="${idx}:${d}"` : ''}>${marked ? 'X' : ''}</td>`;
+          dCells += `<td class="pi-day-col fb ${cls}" ${valid ? `data-pday="${idx}:${d}"` : ''}>${dayQty > 0 ? dayQty : ''}</td>`;
         }
         lineRows.push(`
           <tr>
@@ -897,6 +1035,8 @@
             ${dCells}
             <td class="tc fb">${qtd}</td>
             <td class="tr nw">${fmtBRL(unit)}</td>
+            <td class="tc nw">${descStr}</td>
+            <td class="tr nw">${fmtBRL(netUnit)}</td>
             <td class="tr fb nw">${fmtBRL(sub)}</td>
           </tr>
         `);
@@ -911,7 +1051,7 @@
         const dow = valid ? dayOfWeek(pi.ano, pi.mes, d) : -1;
         eCells += `<td class="pi-day-col ${!valid ? 'pi-inv' : (dow === 0 || dow === 6) ? 'pi-wknd' : ''}">&nbsp;</td>`;
       }
-      lineRows.push(`<tr><td>&nbsp;</td><td></td><td></td><td></td>${eCells}<td></td><td></td><td></td></tr>`);
+      lineRows.push(`<tr><td>&nbsp;</td><td></td><td></td><td></td>${eCells}<td></td><td></td><td></td><td></td><td></td></tr>`);
       lineMeta.push({ peca: '', aprov: '', mat: '', col: '' });
     }
 
@@ -1076,20 +1216,22 @@
     const theadHtml = `
       <thead>
         <tr style="background:#e2e8f0;">
-          <th rowspan="2" style="width:13.5%; text-align:left;">PEÇA</th>
-          <th rowspan="2" style="width:12.5%; font-size:6.8px; line-height:1.1;">APROVEITAMENTO<br/>COMERCIAL</th>
-          <th rowspan="2" style="width:5%; font-size:6.8px;">MATERIAL</th>
-          <th rowspan="2" style="width:6.5%; font-size:6.8px;">COLOCAÇÃO</th>
-          <th colspan="31" style="background:#0f172a; color:#fff; font-size:8.6px; letter-spacing:0.6px; padding:2.5px;">${mesNome} / ${pi.ano}</th>
-          <th rowspan="2" style="width:5.2%; font-size:6.8px;">QTD /<br/>IMP.</th>
-          <th rowspan="2" style="width:7.5%; text-align:right; font-size:6.8px;">UNIT. /<br/>CPM</th>
-          <th rowspan="2" style="width:7.64%; text-align:right; font-size:6.8px;">CUSTO<br/>TOTAL</th>
+          <th rowspan="2" style="width:10.5%; text-align:left;">PEÇA</th>
+          <th rowspan="2" style="width:10.0%; font-size:6.5px; line-height:1.1;">APROVEITAMENTO<br/>COMERCIAL</th>
+          <th rowspan="2" style="width:4.0%; font-size:6.5px;">MAT.</th>
+          <th rowspan="2" style="width:5.0%; font-size:6.5px;">COLOCAÇÃO</th>
+          <th colspan="31" style="background:#0f172a; color:#fff; font-size:8.4px; letter-spacing:0.6px; padding:2.5px;">${mesNome} / ${pi.ano}</th>
+          <th rowspan="2" style="width:4.5%; font-size:6.4px;">QTD /<br/>IMP.</th>
+          <th rowspan="2" style="width:6.8%; text-align:right; font-size:6.4px;">VLR.<br/>TABELA</th>
+          <th rowspan="2" style="width:4.4%; font-size:6.4px;">DESC.<br/>(%)</th>
+          <th rowspan="2" style="width:7.2%; text-align:right; font-size:6.4px;">VLR. C/<br/>DESC.</th>
+          <th rowspan="2" style="width:7.92%; text-align:right; font-size:6.4px;">CUSTO<br/>TOTAL</th>
         </tr>
         <tr style="background:#f8fafc;">${thNums}</tr>
         <tr style="background:#f8fafc;">
           <th colspan="4" style="text-align:right; font-size:7px; color:#64748b; padding-right:4px;">Dia da Semana &rarr;</th>
           ${thDows}
-          <th colspan="3"></th>
+          <th colspan="5"></th>
         </tr>
       </thead>
     `;
@@ -1098,8 +1240,8 @@
       <tfoot>
         <tr style="background:#e2e8f0; font-weight:800;">
           <td colspan="35" style="text-align:right; padding-right:8px; font-size:8.2px;">TOTAL CONTRATADO &rarr;</td>
-          <td class="tc" style="font-size:7.8px; background:#dbeafe;">${esc(tot.volumeTexto)}</td>
-          <td style="text-align:right; font-size:7.6px; color:#475569; padding-right:4px;">SUBTOTAL:</td>
+          <td class="tc" style="font-size:7.6px; background:#dbeafe;">${esc(tot.volumeTexto)}</td>
+          <td colspan="3" style="text-align:right; font-size:7.6px; color:#475569; padding-right:4px;">SUBTOTAL:</td>
           <td class="tr nw" style="font-size:9px; background:#dbeafe;">${fmtBRL(tot.bruto)}</td>
         </tr>
       </tfoot>
@@ -1108,7 +1250,7 @@
     const tfootContHtml = `
       <tfoot>
         <tr style="background:#f8fafc;">
-          <td colspan="38" style="text-align:right; font-size:7.6px; color:#475569; font-style:italic; padding:3px 6px;">Continua na próxima página...</td>
+          <td colspan="40" style="text-align:right; font-size:7.6px; color:#475569; font-style:italic; padding:3px 6px;">Continua na próxima página...</td>
         </tr>
       </tfoot>
     `;
@@ -1795,9 +1937,40 @@
   function toggleDay(linhaIdx, day) {
     const l = pi.linhas[linhaIdx];
     if (!l || (l.tipoCobranca && l.tipoCobranca !== 'insercao')) return;
-    const pos = l.dias.indexOf(day);
-    if (pos >= 0) l.dias.splice(pos, 1);
-    else { l.dias.push(day); l.dias.sort((a, b) => a - b); }
+    const map = normalizeDaysMap(l.dias);
+    const batchQty = clampDayQty(l._batchQty || 1) || 1;
+    if (map[day]) {
+      delete map[day];
+    } else {
+      map[day] = batchQty;
+    }
+    l.dias = map;
+    syncDatesFromLines();
+    renderLinhas();
+    renderPreview();
+  }
+
+  function applyDayBatch(linhaIdx, mode) {
+    const l = pi.linhas[linhaIdx];
+    if (!l || (l.tipoCobranca && l.tipoCobranca !== 'insercao')) return;
+    if (mode === 'clear') {
+      l.dias = {};
+      syncDatesFromLines();
+      renderLinhas();
+      renderPreview();
+      return;
+    }
+    const maxD = daysInMonth(pi.ano, pi.mes);
+    const batchQty = clampDayQty(l._batchQty || 1) || 1;
+    const map = {};
+    for (let d = 1; d <= maxD; d++) {
+      const dow = dayOfWeek(pi.ano, pi.mes, d);
+      const isWknd = dow === 0 || dow === 6;
+      if (mode === 'all' || (mode === 'weekdays' && !isWknd) || (mode === 'weekend' && isWknd)) {
+        map[d] = batchQty;
+      }
+    }
+    l.dias = map;
     syncDatesFromLines();
     renderLinhas();
     renderPreview();
@@ -1813,6 +1986,12 @@
       }
       return;
     }
+    const batchBtn = e.target.closest('[data-day-batch]');
+    if (batchBtn) {
+      const [iStr, mode] = batchBtn.dataset.dayBatch.split(':');
+      applyDayBatch(Number(iStr), mode);
+      return;
+    }
     const dayBtn = e.target.closest('[data-day]');
     if (dayBtn) {
       const [i, d] = dayBtn.dataset.day.split(':').map(Number);
@@ -1824,6 +2003,61 @@
       pi.linhas.splice(Number(rmBtn.dataset.rmLinha), 1);
       syncDatesFromLines();
       renderLinhas();
+      renderPreview();
+    }
+  });
+
+  $('edLinhasContainer').addEventListener('focusin', (e) => {
+    const inp = e.target.closest('[data-day-qty], [data-batch-qty]');
+    if (inp && typeof inp.select === 'function') {
+      inp.select();
+    }
+  });
+
+  $('edLinhasContainer').addEventListener('input', (e) => {
+    const batchInp = e.target.closest('[data-batch-qty]');
+    if (batchInp) {
+      e.stopImmediatePropagation();
+      const idx = Number(batchInp.dataset.batchQty);
+      const clean = String(batchInp.value || '').replace(/\D/g, '').slice(0, 2);
+      if (batchInp.value !== clean) batchInp.value = clean;
+      const qty = clampDayQty(clean);
+      if (pi.linhas[idx] && qty > 0) {
+        pi.linhas[idx]._batchQty = qty;
+      }
+      return;
+    }
+
+    const dayInp = e.target.closest('[data-day-qty]');
+    if (dayInp) {
+      e.stopImmediatePropagation();
+      const [idx, d] = dayInp.dataset.dayQty.split(':').map(Number);
+      const l = pi.linhas[idx];
+      if (!l) return;
+
+      const clean = String(dayInp.value || '').replace(/\D/g, '').slice(0, 2);
+      const qty = clampDayQty(clean);
+      const normalizedVal = qty > 0 ? String(qty) : '';
+      if (dayInp.value !== normalizedVal) dayInp.value = normalizedVal;
+
+      const map = normalizeDaysMap(l.dias);
+      if (qty > 0) {
+        map[d] = qty;
+      } else {
+        delete map[d];
+      }
+      l.dias = map;
+
+      const cell = dayInp.closest('[data-day-cell]');
+      if (cell) cell.classList.toggle('marked', qty > 0);
+
+      syncDatesFromLines();
+      updateLineSummaryBadge(idx);
+
+      const metaEl = $('edLinhasContainer').querySelector(`[data-line-days-meta="${idx}"]`);
+      if (metaEl) {
+        metaEl.innerHTML = `Dias: <strong>${getLineActiveDaysCount(l)}</strong> &bull; Qtd: <strong>${getLineInsertions(l)}</strong>`;
+      }
       renderPreview();
     }
   });
@@ -1956,6 +2190,15 @@
       l.custoUnitario = Math.round((Number(l._baseTablePrice) || 0) * mult * 100) / 100;
       const priceInp = $('edLinhasContainer').querySelector(`[data-lf="${idx}:custoUnitario"]`);
       if (priceInp) priceInp.value = l.custoUnitario;
+      const netInpSync = $('edLinhasContainer').querySelector(`[data-net-unit="${idx}"]`);
+      if (netInpSync) netInpSync.value = getLineNetUnit(l).toFixed(2);
+      const discHintSync = $('edLinhasContainer').querySelector(`[data-disc-hint="${idx}"]`);
+      if (discHintSync) {
+        const dPct = clampItemDiscount(l.descontoItem);
+        const saveU = Math.max(0, (Number(l.custoUnitario) || 0) - getLineNetUnit(l));
+        const unitName = l.tipoCobranca === 'cpm' ? 'CPM' : (l.tipoCobranca === 'pacote' ? 'pacote' : 'inserção');
+        discHintSync.textContent = dPct > 0 ? `Desconto de ${fmtBRL(saveU)} por ${unitName}` : '';
+      }
       const hintEl = $('edLinhasContainer').querySelector(`[data-conv-hint="${idx}"]`);
       if (hintEl) {
         hintEl.textContent = Math.abs(mult - 1) > 0.0001
@@ -1967,22 +2210,81 @@
       return;
     }
 
+    const netInp = e.target.closest('[data-net-unit]');
+    if (netInp) {
+      const idx = Number(netInp.dataset.netUnit);
+      const l = pi.linhas[idx];
+      if (!l) return;
+      const targetNet = Math.max(0, Number(netInp.value) || 0);
+      const tableVal = Math.max(0, Number(l.custoUnitario) || 0);
+      if (tableVal > 0) {
+        l.descontoItem = targetNet <= tableVal
+          ? clampItemDiscount((1 - (targetNet / tableVal)) * 100)
+          : 0;
+        const discInp = $('edLinhasContainer').querySelector(`[data-lf="${idx}:descontoItem"]`);
+        if (discInp) discInp.value = l.descontoItem;
+      } else {
+        l.custoUnitario = targetNet;
+        l.descontoItem = 0;
+        if (Math.abs((Number(l._fator) || 1) - 1) < 0.0001) {
+          l._baseTablePrice = targetNet;
+        }
+        const priceInp = $('edLinhasContainer').querySelector(`[data-lf="${idx}:custoUnitario"]`);
+        if (priceInp) priceInp.value = targetNet;
+        const discInp = $('edLinhasContainer').querySelector(`[data-lf="${idx}:descontoItem"]`);
+        if (discInp) discInp.value = 0;
+      }
+      const discHint = $('edLinhasContainer').querySelector(`[data-disc-hint="${idx}"]`);
+      if (discHint) {
+        const dPct = clampItemDiscount(l.descontoItem);
+        const saveU = Math.max(0, (Number(l.custoUnitario) || 0) - getLineNetUnit(l));
+        const unitName = l.tipoCobranca === 'cpm' ? 'CPM' : (l.tipoCobranca === 'pacote' ? 'pacote' : 'inserção');
+        discHint.textContent = dPct > 0 ? `Desconto de ${fmtBRL(saveU)} por ${unitName}` : '';
+      }
+      updateLineSummaryBadge(idx);
+      renderPreview();
+      return;
+    }
+
     const inp = e.target.closest('[data-lf]');
     if (!inp) return;
     const [iStr, field] = inp.dataset.lf.split(':');
     const idx = Number(iStr);
+    const l = pi.linhas[idx];
+    if (!l) return;
+
     if (field === 'custoUnitario') {
-      const v = Number(inp.value) || 0;
-      pi.linhas[idx][field] = v;
-      if (Math.abs((Number(pi.linhas[idx]._fator) || 1) - 1) < 0.0001) {
-        pi.linhas[idx]._baseTablePrice = v;
+      const v = Math.max(0, Number(inp.value) || 0);
+      l[field] = v;
+      if (Math.abs((Number(l._fator) || 1) - 1) < 0.0001) {
+        l._baseTablePrice = v;
+      }
+      const netInpSync = $('edLinhasContainer').querySelector(`[data-net-unit="${idx}"]`);
+      if (netInpSync) netInpSync.value = getLineNetUnit(l).toFixed(2);
+      const discHint = $('edLinhasContainer').querySelector(`[data-disc-hint="${idx}"]`);
+      if (discHint) {
+        const dPct = clampItemDiscount(l.descontoItem);
+        const saveU = Math.max(0, v - getLineNetUnit(l));
+        const unitName = l.tipoCobranca === 'cpm' ? 'CPM' : (l.tipoCobranca === 'pacote' ? 'pacote' : 'inserção');
+        discHint.textContent = dPct > 0 ? `Desconto de ${fmtBRL(saveU)} por ${unitName}` : '';
+      }
+    } else if (field === 'descontoItem') {
+      const pct = clampItemDiscount(inp.value);
+      l.descontoItem = pct;
+      const netInpSync = $('edLinhasContainer').querySelector(`[data-net-unit="${idx}"]`);
+      if (netInpSync) netInpSync.value = getLineNetUnit(l).toFixed(2);
+      const discHint = $('edLinhasContainer').querySelector(`[data-disc-hint="${idx}"]`);
+      if (discHint) {
+        const saveU = Math.max(0, (Number(l.custoUnitario) || 0) - getLineNetUnit(l));
+        const unitName = l.tipoCobranca === 'cpm' ? 'CPM' : (l.tipoCobranca === 'pacote' ? 'pacote' : 'inserção');
+        discHint.textContent = pct > 0 ? `Desconto de ${fmtBRL(saveU)} por ${unitName}` : '';
       }
     } else if (field === 'impressoes') {
-      pi.linhas[idx][field] = Math.max(0, parseInt(inp.value, 10) || 0);
+      l[field] = Math.max(0, parseInt(inp.value, 10) || 0);
     } else {
-      pi.linhas[idx][field] = inp.value;
+      l[field] = inp.value;
       if (field === 'aproveitamento') {
-        pi.linhas[idx]._baseLabel = inp.value;
+        l._baseLabel = inp.value;
       }
     }
     if (field === 'dataInicio' || field === 'dataFim') {

@@ -7,7 +7,9 @@ use App\Models\Client;
 use App\Models\ModuleSetting;
 use App\Models\PriceTable;
 use App\Models\PriceTableEntry;
+use App\Models\PlanAllocation;
 use App\Models\PricingPlan;
+use App\Services\PricingAllocationSyncService;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Services\PricingExcelBuilder;
@@ -78,6 +80,12 @@ class PortalPricingController extends Controller
             $plansQ->where(fn ($q) => $q->where('created_by', $user->id)->orWhere('executive_id', $user->id));
         }
 
+                $allocsQ = PlanAllocation::with(['client:id,name,trade_name', 'items.vehicle:id,name,sigla'])
+            ->orderByDesc('id');
+        if (! $this->canManageAll($user)) {
+            $allocsQ->where(fn ($q) => $q->where('created_by', $user->id)->orWhere('executive_id', $user->id));
+        }
+
         return response()->json([
             'currentUserId' => $user->id,
             'vehicles' => $vehicles,
@@ -88,6 +96,7 @@ class PortalPricingController extends Controller
             'agencies' => $agencies,
             'executives' => $executives,
             'plans' => $plansQ->limit(100)->get(),
+            'allocations' => $allocsQ->limit(100)->get(),
         ]);
     }
 
@@ -189,6 +198,42 @@ class PortalPricingController extends Controller
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
             'Content-Length' => (string) strlen($bin),
             'Cache-Control' => 'no-store, no-cache, must-revalidate',
+        ]);
+    }
+
+    public function syncToAllocation(Request $request, PricingPlan $pricingPlan, PricingAllocationSyncService $sync): JsonResponse
+    {
+        $user = $request->user();
+        $this->authorizeAccess($user);
+        $this->authorizePlanOwner($user, $pricingPlan);
+
+        $mode = (string) $request->input('mode', 'auto');
+        $existing = PlanAllocation::where('pricing_plan_id', $pricingPlan->id)->latest('id')->first();
+
+        if ($mode === 'check') {
+            return response()->json([
+                'ok' => true,
+                'linked' => (bool) $existing,
+                'allocation_id' => $existing?->id,
+                'allocation_code' => $existing?->code,
+                'url' => $existing ? route('portal.allocations.index', ['open' => $existing->id]) : null,
+            ]);
+        }
+
+        try {
+            $res = $sync->syncToAllocation($pricingPlan, $user, $mode === 'create');
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        $alloc = $res['allocation'];
+
+        return response()->json([
+            'ok' => true,
+            'action' => $res['action'],
+            'allocation_id' => $alloc->id,
+            'allocation_code' => $alloc->code,
+            'url' => route('portal.allocations.index', ['open' => $alloc->id]),
         ]);
     }
 }

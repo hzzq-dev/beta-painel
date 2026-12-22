@@ -86,6 +86,10 @@
       Informo para fins de lançamento no faturamento de {{ $competenciasTexto }} que os valores de divisão deste cliente ficarão da seguinte forma:
     </div>
 
+    @php
+      $showTotalCol = count($periods) > 1;
+      $grandTotal = round(array_sum(array_map(fn ($p) => (float) ($p['net_total'] ?? 0), $periods)), 2);
+    @endphp
     <table class="memo-table">
       <thead>
         <tr>
@@ -93,15 +97,26 @@
           @foreach($periods as $per)
             <th>{{ mb_strtoupper($per['label']) }} &nbsp;(líquidos)</th>
           @endforeach
+          @if($showTotalCol)
+            <th style="background:#e2e8f0;">TOTAL &nbsp;(líquidos)</th>
+          @endif
         </tr>
       </thead>
       <tbody>
         @foreach($matrixRows as $row)
+          @php
+            $rowTotal = isset($row['total'])
+              ? (float) $row['total']
+              : round(array_sum(array_map('floatval', $row['values'] ?? [])), 2);
+          @endphp
           <tr>
             <td>{{ $row['name'] }}</td>
             @foreach($periods as $pIdx => $per)
               <td>R$ {{ number_format((float) ($row['values'][$pIdx] ?? 0), 2, ',', '.') }}</td>
             @endforeach
+            @if($showTotalCol)
+              <td style="font-weight:bold;background:#f8fafc;">R$ {{ number_format($rowTotal, 2, ',', '.') }}</td>
+            @endif
           </tr>
         @endforeach
       </tbody>
@@ -111,6 +126,9 @@
           @foreach($periods as $per)
             <td>R$ {{ number_format((float) $per['net_total'], 2, ',', '.') }}</td>
           @endforeach
+          @if($showTotalCol)
+            <td style="background:#e2e8f0;">R$ {{ number_format($grandTotal, 2, ',', '.') }}</td>
+          @endif
         </tr>
       </tfoot>
     </table>

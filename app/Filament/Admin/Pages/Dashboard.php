@@ -20,9 +20,9 @@ class Dashboard extends BaseDashboard
 
     protected string $view = 'filament.admin.pages.dashboard';
 
-    public int $year;
+    public int|string|null $year = null;
 
-    public int $month = 0;
+    public int|string|null $month = 0;
 
     public string $groupName = '';
 
@@ -37,6 +37,21 @@ class Dashboard extends BaseDashboard
         $this->groupName = (string) request()->query('group_name', '');
         $this->billingType = (string) request()->query('billing_type', 'all');
         $this->invoicingType = (string) request()->query('invoicing_type', 'all');
+    }
+
+
+    public function resolvedYear(): int
+    {
+        $y = is_numeric($this->year) ? (int) $this->year : 0;
+
+        return ($y >= 2000 && $y <= 2100) ? $y : (int) now()->year;
+    }
+
+    public function resolvedMonth(): int
+    {
+        $m = is_numeric($this->month) ? (int) $this->month : 0;
+
+        return ($m >= 0 && $m <= 12) ? $m : 0;
     }
 
     public function getCanSeeCommercialProperty(): bool
@@ -67,8 +82,8 @@ class Dashboard extends BaseDashboard
                 ->icon('heroicon-o-presentation-chart-line')
                 ->color('primary')
                 ->url(fn (): string => CommercialReportPage::getUrl([
-                    'year' => $this->year,
-                    'month' => $this->month > 0 ? $this->month : now()->month,
+                    'year' => $this->resolvedYear(),
+                    'month' => $this->resolvedMonth() > 0 ? $this->resolvedMonth() : now()->month,
                     'invoicing_type' => $this->invoicingType,
                 ])),
         ];
@@ -76,14 +91,14 @@ class Dashboard extends BaseDashboard
 
     public function selectMonth(int $m): void
     {
-        $this->month = $this->month === $m ? 0 : $m;
+        $this->month = $this->resolvedMonth() === $m ? 0 : $m;
     }
 
     public function getDashboardDataProperty(): array
     {
         return app(DashboardReportService::class)->build(
-            $this->year,
-            $this->month,
+            $this->resolvedYear(),
+            $this->resolvedMonth(),
             $this->groupName,
             $this->billingType,
             $this->invoicingType
