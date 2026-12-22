@@ -615,22 +615,55 @@
     </section>
     @endif
 
+    @php
+      $canFilterExecutives = auth()->user()?->isAdminOrManager() ?? false;
+      $histExecutives = $canFilterExecutives
+        ? \App\Models\User::query()
+            ->where(function ($q) {
+                $q->where('is_active', true)
+                  ->orWhereIn('id', \App\Models\InsertionOrder::query()->whereNotNull('executive_id')->select('executive_id')->distinct());
+            })
+            ->orderBy('name')
+            ->get(['id', 'name'])
+        : collect();
+    @endphp
     <section id="tab-historico" class="tab-panel no-print">
       <div class="card">
-        <div class="card-header">
+        <div class="card-header" style="gap:10px; flex-wrap:wrap;">
           <span class="card-title">Histórico de PIs Salvos</span>
-          <input id="buscaHistorico" type="text" placeholder="Buscar por nº PI, cliente ou campanha..." style="min-width:240px; padding:6px 9px; border:1px solid var(--border); border-radius:7px; font-size:12px;" />
-              <select id="filtroHistTipoFaturamento" class="cr-select" style="width:auto;min-width:190px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;">
-                <option value="">Todos os Tipos de Faturamento</option>
-                @foreach (\App\Models\InvoicingType::orderBy('sort_order')->orderBy('name')->get() as $invType)
-                  <option value="{{ $invType->id }}">{{ $invType->name }}</option>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+            <input id="buscaHistorico" type="text" placeholder="Buscar por nº PI, cliente, campanha{{ $canFilterExecutives ? ' ou executivo' : '' }}..." style="min-width:240px; padding:6px 9px; border:1px solid var(--border); border-radius:7px; font-size:12px;" />
+            @if ($canFilterExecutives)
+              <select id="filtroHistExecutivo" class="cr-select" style="width:auto;min-width:190px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;">
+                <option value="">Todos os Executivos</option>
+                @foreach ($histExecutives as $execUser)
+                  <option value="{{ $execUser->id }}">{{ $execUser->name }}</option>
                 @endforeach
               </select>
+            @endif
+            <select id="filtroHistTipoFaturamento" class="cr-select" style="width:auto;min-width:190px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;">
+              <option value="">Todos os Tipos de Faturamento</option>
+              @foreach (\App\Models\InvoicingType::orderBy('sort_order')->orderBy('name')->get() as $invType)
+                <option value="{{ $invType->id }}">{{ $invType->name }}</option>
+              @endforeach
+            </select>
+          </div>
         </div>
         <div style="overflow-x:auto;">
           <table class="list-table">
             <thead>
-              <tr><th>Nº PI</th><th>Cliente</th><th>Campanha</th><th>Período</th><th>Inserções</th><th>Valor Líquido</th><th class="tr">Ações</th></tr>
+              <tr>
+                <th>Nº PI</th>
+                <th>Cliente</th>
+                <th>Campanha</th>
+                @if ($canFilterExecutives)
+                  <th>Executivo</th>
+                @endif
+                <th>Período</th>
+                <th>Inserções</th>
+                <th>Valor Líquido</th>
+                <th class="tr">Ações</th>
+              </tr>
             </thead>
             <tbody id="tbodyHistorico"></tbody>
           </table>

@@ -1523,11 +1523,15 @@
 
   function renderHistoricoTab() {
     const q = ($('buscaHistorico').value || '').trim().toLowerCase();
+    const execSel = $('filtroHistExecutivo');
+    const showExecCol = Boolean(execSel);
+    const execFilter = (execSel && execSel.value) || '';
     const invFilter = ($('filtroHistTipoFaturamento') && $('filtroHistTipoFaturamento').value) || '';
     const filtered = db.historico.filter((h) => {
+      if (execFilter && String(h.executiveId || '') !== String(execFilter)) return false;
       if (invFilter && String(h.tipoFaturamentoId || '') !== String(invFilter)) return false;
       if (!q) return true;
-      return `${h.numero} ${h.cliente?.nome || ''} ${h.campanha || ''} ${h.tipoFaturamentoNome || ''}`.toLowerCase().includes(q);
+      return `${h.numero} ${h.cliente?.nome || ''} ${h.campanha || ''} ${h.executiveName || ''} ${h.midia || ''} ${h.tipoFaturamentoNome || ''}`.toLowerCase().includes(q);
     });
     $('tbodyHistorico').innerHTML = filtered.map((h) => {
       const t = calcTotals(h);
@@ -1536,6 +1540,7 @@
           <td><strong>${esc(h.numero)}</strong></td>
           <td>${esc(h.cliente?.nome || '-')}</td>
           <td>${esc(h.campanha || '-')}</td>
+          ${showExecCol ? `<td>${esc(h.executiveName || h.midia || '-')}</td>` : ''}
           <td>${pad2(h.mes)}/${h.ano}</td>
           <td>${esc(t.volumeTexto)}</td>
           <td><strong>${fmtBRL(t.liquido)}</strong></td>
@@ -1547,7 +1552,7 @@
           </td>
         </tr>
       `;
-    }).join('') || '<tr><td colspan="7" class="tc">Nenhuma PI encontrada.</td></tr>';
+    }).join('') || `<tr><td colspan="${showExecCol ? 8 : 7}" class="tc">Nenhuma PI encontrada.</td></tr>`;
   }
 
   function switchTab(tab) {
@@ -2988,6 +2993,11 @@
   window.addEventListener('resize', fitZoom);
 
   // INVOICING_TYPE_LISTENERS_V1
+  if ($('filtroHistExecutivo')) {
+    $('filtroHistExecutivo').addEventListener('change', () => {
+      if (typeof renderHistoricoTab === 'function') renderHistoricoTab();
+    });
+  }
   if ($('filtroHistTipoFaturamento')) {
     $('filtroHistTipoFaturamento').addEventListener('change', () => {
       if (typeof renderHistoricoTab === 'function') renderHistoricoTab();

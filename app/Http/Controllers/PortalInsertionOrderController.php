@@ -908,6 +908,7 @@ class PortalInsertionOrderController extends Controller
             'manualNumero' => (bool) $order->manual_number,
             'numero' => $order->pi_number,
             'status' => $order->status ?: 'draft',
+            'executiveId' => $order->executive_id ? (int) $order->executive_id : null,
             'executiveName' => $order->executive?->name ?? '',
             'veiculo' => $vei,
             'campanha' => $order->campaign_name ?? '',
