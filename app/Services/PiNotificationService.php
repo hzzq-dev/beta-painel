@@ -321,6 +321,7 @@ class PiNotificationService
             'prazo' => $order->payment_terms ?? '',
             'vencimento' => optional($order->due_date)->format('Y-m-d') ?: '',
             'descontoPadrao' => $discountPct,
+            'exibirSomenteBruto' => (bool) ($order->display_gross_only ?? false),
             'midia' => $order->media_seller ?: ($order->executive?->name ?? ''),
             'contatoCliente' => $order->client_contact ?? '',
             'observacoes' => $order->notes ?? '',

@@ -350,12 +350,11 @@
             </div>
             <div id="edLinhasContainer"></div>
           </div>
-
-          <div class="card card-full">
   </div>
 
   <div class="pi-admin-pane hidden" data-pi-pane="financeiro">
-<div class="card-header">
+          <div class="card card-full">
+            <div class="card-header">
               <span class="card-title">6. Financeiro &amp; Assinaturas</span>
             </div>
             <div class="grid grid-3">
@@ -364,7 +363,16 @@
               <div class="field"><label for="edDescontoPadrao">Desconto Padrão (%)</label><input id="edDescontoPadrao" type="number" min="0" max="100" step="0.01" /></div>
               <div class="field"><label for="edMidia">Mídia / Vendedor</label><input id="edMidia" type="text" /></div>
               <div class="field"><label for="edContatoCliente">Contato Cliente</label><input id="edContatoCliente" type="text" /></div>
-              <div class="field"><label for="edObs">Observações</label><input id="edObs" type="text" /></div>
+              <div class="field" style="display:flex; flex-direction:column; justify-content:flex-end;">
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; padding:7px 10px; border:1px solid #cbd5e1; border-radius:6px; background:#f8fafc; font-weight:600; color:#0f172a; margin:0; min-height:38px;">
+                  <input id="edExibirSomenteBruto" type="checkbox" style="width:16px; height:16px; margin:0; flex-shrink:0; cursor:pointer;" />
+                  <span style="font-size:12px; line-height:1.25;">Exibir somente Valor Bruto na PI<br><small style="font-weight:400; color:#64748b;">Oculta desconto e líquido no documento</small></span>
+                </label>
+              </div>
+            </div>
+            <div class="field" style="margin-top:10px;">
+              <label for="edObs">Observações da PI</label>
+              <textarea id="edObs" rows="3" placeholder="Digite observações comerciais, condições de faturamento ou instruções de veiculação..." style="display:block; width:100%; min-height:78px; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px; background:#ffffff; color:#0f172a; font-family:inherit; font-size:13px; line-height:1.4; resize:vertical;"></textarea>
             </div>
           </div>
   </div>

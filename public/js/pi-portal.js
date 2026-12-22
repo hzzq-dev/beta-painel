@@ -630,6 +630,7 @@
     $('edPrazo').value = pi.prazo || '';
     $('edVencimento').value = pi.vencimento || '';
     $('edDescontoPadrao').value = pi.descontoPadrao || 0;
+    if ($('edExibirSomenteBruto')) $('edExibirSomenteBruto').checked = Boolean(pi.exibirSomenteBruto);
     $('edMidia').value = pi.midia || '';
     $('edContatoCliente').value = pi.contatoCliente || '';
     $('edObs').value = pi.observacoes || '';
@@ -1268,7 +1269,7 @@
               </tr>
               <tr>
                 <td class="pi-label" style="vertical-align:top;">Observações:</td>
-                <td colspan="3" style="height:30px; vertical-align:top;">${esc(pi.observacoes || '—')}</td>
+                <td colspan="3" style="height:30px; vertical-align:top; white-space:pre-line;">${esc(pi.observacoes || '—')}</td>
               </tr>
             </tbody>
           </table>
@@ -1277,9 +1278,11 @@
           <table class="pi-table" style="margin:0; height:100%;">
             <tbody>
               <tr><td class="pi-label" style="width:58%;">Volume Contratado</td><td class="tr fb">${esc(tot.volumeTexto)}</td></tr>
-              <tr><td class="pi-label">Total Bruto</td><td class="tr fb">${fmtBRL(tot.bruto)}</td></tr>
-              <tr><td class="pi-label">Desconto Padrão (${tot.descPct}%)</td><td class="tr">${tot.descVal > 0 ? '- ' + fmtBRL(tot.descVal) : 'R$ 0,00'}</td></tr>
-              <tr style="background:#0f172a; color:#fff;"><td style="font-weight:800; font-size:8.8px;">TOTAL LÍQUIDO</td><td class="tr" style="font-weight:800; font-size:8.8px;">${fmtBRL(tot.liquido)}</td></tr>
+              ${pi.exibirSomenteBruto
+                ? `<tr style="background:#0f172a; color:#fff;"><td style="font-weight:800; font-size:8.8px;">VALOR TOTAL</td><td class="tr" style="font-weight:800; font-size:8.8px;">${fmtBRL(tot.bruto)}</td></tr>`
+                : `<tr><td class="pi-label">Total Bruto</td><td class="tr fb">${fmtBRL(tot.bruto)}</td></tr>
+                   <tr><td class="pi-label">Desconto Padrão (${tot.descPct}%)</td><td class="tr">${tot.descVal > 0 ? '- ' + fmtBRL(tot.descVal) : 'R$ 0,00'}</td></tr>
+                   <tr style="background:#0f172a; color:#fff;"><td style="font-weight:800; font-size:8.8px;">TOTAL LÍQUIDO</td><td class="tr" style="font-weight:800; font-size:8.8px;">${fmtBRL(tot.liquido)}</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -1617,6 +1620,7 @@
       prazo: '10DFQ',
       vencimento: '',
       descontoPadrao: 0,
+      exibirSomenteBruto: false,
       midia: (CFG.user && CFG.user.name) || pi.midia || '',
       contatoCliente: '',
       observacoes: ''
@@ -2306,6 +2310,12 @@
   bindEd('edMidia', (v) => { pi.midia = v; });
   bindEd('edContatoCliente', (v) => { pi.contatoCliente = v; });
   bindEd('edObs', (v) => { pi.observacoes = v; });
+  if ($('edExibirSomenteBruto')) {
+    $('edExibirSomenteBruto').addEventListener('change', (e) => {
+      pi.exibirSomenteBruto = Boolean(e.target.checked);
+      renderPreview();
+    });
+  }
   $('edDescontoPadrao').addEventListener('input', (e) => {
     pi.descontoPadrao = Number(e.target.value) || 0;
     const tot = calcTotals();

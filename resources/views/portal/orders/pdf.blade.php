@@ -572,16 +572,21 @@
                             </tr>
                             <tr>
                                 <td class="lbl" style="vertical-align:top;">Observações:</td>
-                                <td colspan="3" style="height:26px; vertical-align:top;">{{ $pi['observacoes'] ?: '—' }}</td>
+                                <td colspan="3" style="height:26px; vertical-align:top; white-space:pre-line;">{{ $pi['observacoes'] ?: '—' }}</td>
                             </tr>
                         </table>
                     </td>
                     <td style="width:37%;">
+                        @php $somenteBruto = ! empty($pi['exibirSomenteBruto']); @endphp
                         <table class="sub-table">
                             <tr><td class="lbl" style="width:58%;">Volume Contratado</td><td class="tr fb">{{ $volumeResumo }}</td></tr>
-                            <tr><td class="lbl">Total Bruto</td><td class="tr fb">R$ {{ number_format($bruto, 2, ',', '.') }}</td></tr>
-                            <tr><td class="lbl">Desconto Padrão ({{ number_format($descPct, 2, ',', '.') }}%)</td><td class="tr">{{ $descVal > 0 ? '- R$ ' . number_format($descVal, 2, ',', '.') : 'R$ 0,00' }}</td></tr>
-                            <tr style="background:#0f172a; color:#ffffff;"><td class="fb">TOTAL LÍQUIDO</td><td class="tr fb">R$ {{ number_format($liquido, 2, ',', '.') }}</td></tr>
+                            @if ($somenteBruto)
+                                <tr style="background:#0f172a; color:#ffffff;"><td class="fb">VALOR TOTAL</td><td class="tr fb">R$ {{ number_format($bruto, 2, ',', '.') }}</td></tr>
+                            @else
+                                <tr><td class="lbl">Total Bruto</td><td class="tr fb">R$ {{ number_format($bruto, 2, ',', '.') }}</td></tr>
+                                <tr><td class="lbl">Desconto Padrão ({{ number_format($descPct, 2, ',', '.') }}%)</td><td class="tr">{{ $descVal > 0 ? '- R$ ' . number_format($descVal, 2, ',', '.') : 'R$ 0,00' }}</td></tr>
+                                <tr style="background:#0f172a; color:#ffffff;"><td class="fb">TOTAL LÍQUIDO</td><td class="tr fb">R$ {{ number_format($liquido, 2, ',', '.') }}</td></tr>
+                            @endif
                         </table>
                     </td>
                 </tr>
