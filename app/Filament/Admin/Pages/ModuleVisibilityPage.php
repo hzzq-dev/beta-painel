@@ -174,6 +174,10 @@ class ModuleVisibilityPage extends Page
                             ->label('OPEC → Gerador de Editais')
                             ->helperText('Exibe ou oculta o Gerador de Editais (Jornal O Sul) dentro do módulo OPEC.')
                             ->inline(false),
+                        Toggle::make('portal_opec_gam')
+                            ->label('OPEC → Relatórios Ad Manager')
+                            ->helperText('Exibe ou oculta o gerador de relatórios de entrega e checking do Google Ad Manager dentro do módulo OPEC.')
+                            ->inline(false),
                         Toggle::make('module_finance')
                             ->label('Meu Financeiro')
                             ->helperText('Exibe o atalho Meu Financeiro na barra superior do Portal.')

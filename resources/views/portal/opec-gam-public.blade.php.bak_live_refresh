@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Checking Digital — {{ $report->campaign_name ?: $report->title ?: 'Relatório de Entregas' }}</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --blue: #2563eb;
+      --blue-soft: #eff6ff;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 1140px; margin: 0 auto; padding: 24px 16px 48px; }
+    .hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #ffffff;
+      border-radius: 16px;
+      padding: 24px 26px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 18px;
+    }
+    .hero-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.22);
+      border: 1px solid rgba(147, 197, 253, 0.35);
+      color: #bfdbfe;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+    .hero h1 { margin: 10px 0 6px; font-size: 22px; font-weight: 800; line-height: 1.25; }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: #cbd5e1; margin-top: 8px; }
+    .hero-meta strong { color: #ffffff; font-weight: 600; }
+    .btn-pdf {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: #10b981;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      text-decoration: none;
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.32);
+      transition: background 0.15s ease;
+      white-space: nowrap;
+    }
+    .btn-pdf:hover { background: #059669; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 18px;
+    }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    .kpi-lbl { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.35px; color: var(--muted); }
+    .kpi-val { font-size: 26px; font-weight: 800; color: var(--ink); margin-top: 4px; letter-spacing: -0.4px; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .prog-track { height: 7px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin-top: 8px; }
+    .prog-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #2563eb, #10b981); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 22px;
+      margin-top: 18px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    .card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .card-title { margin: 0; font-size: 16px; font-weight: 800; color: var(--ink); }
+    .card-sub { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+
+    .chart-box { position: relative; width: 100%; min-height: 220px; }
+    .chart-tooltip {
+      position: fixed;
+      pointer-events: none;
+      z-index: 9999;
+      background: #0f172a;
+      color: #ffffff;
+      padding: 8px 11px;
+      border-radius: 8px;
+      font-size: 12px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
+      display: none;
+    }
+
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tab-btn {
+      padding: 7px 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      color: #475569;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left;
+      padding: 10px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.35px;
+      color: var(--muted);
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td { padding: 10px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+    tr:last-child td { border-bottom: 0; }
+    .tr { text-align: right; white-space: nowrap; }
+    .badge-size {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #dbeafe;
+      color: #1d4ed8;
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .share-bar-wrap { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+    .share-bar { flex: 1; height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .share-bar > span { display: block; height: 100%; background: #2563eb; border-radius: 999px; }
+
+    .shots-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 14px;
+    }
+    .shot-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #f8fafc;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .shot-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08); }
+    .shot-card img { width: 100%; height: 155px; object-fit: cover; display: block; background: #e2e8f0; }
+    .shot-cap { padding: 9px 11px; font-size: 12px; color: #334155; background: #ffffff; }
+
+    .notes-box {
+      white-space: pre-line;
+      font-size: 13.5px;
+      color: #334155;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .foot {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 26px;
+    }
+
+    @media (max-width: 900px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .hero { padding: 18px; }
+      .hero h1 { font-size: 18px; }
+      .kpi-grid { grid-template-columns: 1fr; }
+      .card { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+  @php
+    $delivered = (int) ($report->delivered_impressions ?? 0);
+    $contracted = (int) ($report->contracted_impressions ?? 0);
+    $clicks = (int) ($report->total_clicks ?? 0);
+    $ctr = (float) ($report->ctr ?? ($delivered > 0 ? ($clicks / $delivered) * 100 : 0));
+    $viewability = (float) ($report->viewability_rate ?? 0);
+    $pctGoal = $contracted > 0 ? round(($delivered / $contracted) * 100, 1) : null;
+    $periodText = ($report->start_date ? $report->start_date->format('d/m/Y') : '—')
+      . ' a '
+      . ($report->end_date ? $report->end_date->format('d/m/Y') : '—');
+    $vehicleLabel = $report->vehicle?->name ?: 'Rede Pampa Digital';
+    $totImpSafe = max(1, $delivered);
+  @endphp
+
+  <div class="wrap">
+    <header class="hero">
+      <div>
+        <span class="hero-tag">Checking Digital &bull; {{ $vehicleLabel }}</span>
+        <h1>{{ $report->campaign_name ?: $report->title ?: 'Relatório de Veiculação' }}</h1>
+        <div class="hero-meta">
+          @if ($report->client_name)
+            <span>Cliente: <strong>{{ $report->client_name }}</strong></span>
+          @endif
+          @if ($report->agency_name)
+            <span>Agência: <strong>{{ $report->agency_name }}</strong></span>
+          @endif
+          @if ($report->pi_number)
+            <span>PI: <strong>{{ $report->pi_number }}</strong></span>
+          @endif
+          <span>Período: <strong>{{ $periodText }}</strong></span>
+        </div>
+      </div>
+      <div>
+        <a href="{{ $pdfUrl }}" target="_blank" class="btn-pdf">
+          &#128196; Baixar PDF Checking
+        </a>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-lbl">Impressões Entregues</div>
+        <div class="kpi-val">{{ number_format($delivered, 0, ',', '.') }}</div>
+        @if ($contracted > 0)
+          <div class="kpi-sub">
+            Meta contratada: <strong>{{ number_format($contracted, 0, ',', '.') }}</strong> ({{ number_format($pctGoal, 1, ',', '.') }}%)
+          </div>
+          <div class="prog-track"><div class="prog-fill" style="width: {{ min(100, max(0, $pctGoal)) }}%;"></div></div>
+        @else
+          <div class="kpi-sub">Total auditado pelo Ad Server</div>
+        @endif
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-lbl">Cliques</div>
+        <div class="kpi-val">{{ number_format($clicks, 0, ',', '.') }}</div>
+        <div class="kpi-sub">Interações válidas registradas</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-lbl">CTR Médio</div>
+        <div class="kpi-val">{{ number_format($ctr, 2, ',', '.') }}%</div>
+        <div class="kpi-sub">Taxa de cliques sobre impressões</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-lbl">Viewability (Active View)</div>
+        <div class="kpi-val">{{ $viewability > 0 ? number_format($viewability, 1, ',', '.') . '%' : '—' }}</div>
+        <div class="kpi-sub">Impressões efetivamente visíveis</div>
+      </div>
+    </section>
+
+    @if (! empty($daily))
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Evolução Diária de Impressões</h2>
+            <p class="card-sub">Passe o mouse ou toque nas barras para ver os detalhes de cada dia.</p>
+          </div>
+        </div>
+        <div id="dailyChartBox" class="chart-box"></div>
+      </section>
+    @endif
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Detalhamento de Entregas</h2>
+          <p class="card-sub">Alterne entre as abas para acompanhar o desempenho por dia, formato, site e dispositivo.</p>
+        </div>
+        <div class="tabs" id="publicTabs">
+          <button type="button" class="tab-btn active" data-tab="daily">Por Dia</button>
+          <button type="button" class="tab-btn" data-tab="creative">Por Criativo / Formato</button>
+          <button type="button" class="tab-btn" data-tab="adunit">Por Bloco / Site</button>
+          <button type="button" class="tab-btn" data-tab="device">Por Dispositivo</button>
+        </div>
+      </div>
+
+      <div class="tab-panel active" data-panel="daily">
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th class="tr">Impressões</th>
+                <th class="tr">Cliques</th>
+                <th class="tr">CTR</th>
+                <th class="tr">Viewability</th>
+              </tr>
+            </thead>
+            <tbody>
+              @forelse ($daily as $d)
+                @php
+                  $dRaw = (string) ($d['date'] ?? '');
+                  $dFmt = preg_match('/^\d{4}-\d{2}-\d{2}$/', $dRaw) ? \Carbon\Carbon::parse($dRaw)->format('d/m/Y') : ($dRaw ?: '—');
+                @endphp
+                <tr>
+                  <td><strong>{{ $dFmt }}</strong></td>
+                  <td class="tr"><strong>{{ number_format((int) ($d['impressions'] ?? 0), 0, ',', '.') }}</strong></td>
+                  <td class="tr">{{ number_format((int) ($d['clicks'] ?? 0), 0, ',', '.') }}</td>
+                  <td class="tr">{{ number_format((float) ($d['ctr'] ?? 0), 2, ',', '.') }}%</td>
+                  <td class="tr">{{ (float) ($d['viewability'] ?? 0) > 0 ? number_format((float) $d['viewability'], 1, ',', '.') . '%' : '—' }}</td>
+                </tr>
+              @empty
+                <tr><td colspan="5" style="text-align:center; color:#64748b; padding:20px;">Sem dados diários registrados.</td></tr>
+              @endforelse
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-panel="creative">
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Formato</th>
+                <th>Criativo</th>
+                <th class="tr">Impressões</th>
+                <th class="tr">Share</th>
+                <th class="tr">Cliques</th>
+                <th class="tr">CTR</th>
+                <th class="tr">Viewability</th>
+              </tr>
+            </thead>
+            <tbody>
+              @forelse ($creatives as $idx => $c)
+                @php
+                  $share = ($c['impressions'] / $totImpSafe) * 100;
+                  $hasPrev = ! empty($c['image_url']) || ! empty($c['preview_url']);
+                @endphp
+                <tr>
+                  <td><span class="badge-size">{{ $c['size'] }}</span></td>
+                  <td>
+                    <div style="display:flex; align-items:center; gap:10px;">
+                      @if (! empty($c['image_url']))
+                        <img src="{{ $c['image_url'] }}" alt="" loading="lazy" data-open-creative="{{ $idx }}" style="width:68px; height:32px; object-fit:contain; border-radius:4px; border:1px solid #cbd5e1; background:#f8fafc; cursor:pointer; flex-shrink:0;" title="Clique para ampliar" />
+                      @endif
+                      @if ($hasPrev)
+                        <button type="button" data-open-creative="{{ $idx }}" style="background:none; border:0; padding:0; text-align:left; font:inherit; color:#0f172a; cursor:pointer; text-decoration:underline; text-decoration-color:#cbd5e1; text-underline-offset:3px;">{{ $c['name'] }}</button>
+                        <button type="button" data-open-creative="{{ $idx }}" style="margin-left:auto; flex-shrink:0; padding:3px 9px; font-size:11.5px; font-weight:700; color:#1d4ed8; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; cursor:pointer;">Ver peça</button>
+                      @else
+                        <span>{{ $c['name'] }}</span>
+                      @endif
+                    </div>
+                  </td>
+                  <td class="tr"><strong>{{ number_format($c['impressions'], 0, ',', '.') }}</strong></td>
+                  <td class="tr">{{ number_format($share, 1, ',', '.') }}%</td>
+                  <td class="tr">{{ number_format($c['clicks'], 0, ',', '.') }}</td>
+                  <td class="tr">{{ number_format($c['ctr'], 2, ',', '.') }}%</td>
+                  <td class="tr">{{ $c['viewability'] > 0 ? number_format($c['viewability'], 1, ',', '.') . '%' : '—' }}</td>
+                </tr>
+              @empty
+                <tr><td colspan="7" style="text-align:center; color:#64748b; padding:20px;">Sem detalhamento de criativos.</td></tr>
+              @endforelse
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-panel="adunit">
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Bloco de Anúncio / Inventário</th>
+                <th class="tr">Impressões</th>
+                <th class="tr">Share</th>
+                <th class="tr">Cliques</th>
+                <th class="tr">CTR</th>
+                <th class="tr">Viewability</th>
+              </tr>
+            </thead>
+            <tbody>
+              @forelse ($adUnits as $u)
+                @php $share = (((int) ($u['impressions'] ?? 0)) / $totImpSafe) * 100; @endphp
+                <tr>
+                  <td>{{ $u['name'] ?? '—' }}</td>
+                  <td class="tr"><strong>{{ number_format((int) ($u['impressions'] ?? 0), 0, ',', '.') }}</strong></td>
+                  <td class="tr">{{ number_format($share, 1, ',', '.') }}%</td>
+                  <td class="tr">{{ number_format((int) ($u['clicks'] ?? 0), 0, ',', '.') }}</td>
+                  <td class="tr">{{ number_format((float) ($u['ctr'] ?? 0), 2, ',', '.') }}%</td>
+                  <td class="tr">{{ (float) ($u['viewability'] ?? 0) > 0 ? number_format((float) $u['viewability'], 1, ',', '.') . '%' : '—' }}</td>
+                </tr>
+              @empty
+                <tr><td colspan="6" style="text-align:center; color:#64748b; padding:20px;">Sem detalhamento de blocos.</td></tr>
+              @endforelse
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-panel="device">
+        <div class="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Dispositivo</th>
+                <th>Participação</th>
+                <th class="tr">Impressões</th>
+                <th class="tr">Cliques</th>
+                <th class="tr">CTR</th>
+                <th class="tr">Viewability</th>
+              </tr>
+            </thead>
+            <tbody>
+              @forelse ($devices as $dev)
+                @php $share = (((int) ($dev['impressions'] ?? 0)) / $totImpSafe) * 100; @endphp
+                <tr>
+                  <td><strong>{{ $dev['name'] ?? '—' }}</strong></td>
+                  <td>
+                    <div class="share-bar-wrap">
+                      <div class="share-bar"><span style="width: {{ min(100, round($share, 1)) }}%;"></span></div>
+                      <span style="font-size:12px; color:#475569; width:44px; text-align:right;">{{ number_format($share, 1, ',', '.') }}%</span>
+                    </div>
+                  </td>
+                  <td class="tr"><strong>{{ number_format((int) ($dev['impressions'] ?? 0), 0, ',', '.') }}</strong></td>
+                  <td class="tr">{{ number_format((int) ($dev['clicks'] ?? 0), 0, ',', '.') }}</td>
+                  <td class="tr">{{ number_format((float) ($dev['ctr'] ?? 0), 2, ',', '.') }}%</td>
+                  <td class="tr">{{ (float) ($dev['viewability'] ?? 0) > 0 ? number_format((float) $dev['viewability'], 1, ',', '.') . '%' : '—' }}</td>
+                </tr>
+              @empty
+                <tr><td colspan="6" style="text-align:center; color:#64748b; padding:20px;">Sem detalhamento de dispositivos.</td></tr>
+              @endforelse
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    @if (! empty($screenshots))
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Comprovantes de Veiculação</h2>
+            <p class="card-sub">Clique em qualquer imagem para ampliar.</p>
+          </div>
+        </div>
+        <div class="shots-grid">
+          @foreach ($screenshots as $sIdx => $shot)
+            <div class="shot-card" data-open-shot="{{ $sIdx }}">
+              <img src="{{ $shot['url'] }}" alt="{{ $shot['caption'] ?: 'Comprovante' }}" loading="lazy" />
+              @if ($shot['caption'] !== '')
+                <div class="shot-cap">{{ $shot['caption'] }}</div>
+              @endif
+            </div>
+          @endforeach
+        </div>
+      </section>
+    @endif
+
+    @if (trim((string) $report->notes) !== '')
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Observações &amp; Parecer OPEC</h2>
+          </div>
+        </div>
+        <div class="notes-box">{{ $report->notes }}</div>
+      </section>
+    @endif
+
+    <footer class="foot">
+      Checking Digital &bull; {{ $vehicleLabel }} &bull; Atualizado em {{ $report->updated_at ? $report->updated_at->format('d/m/Y \à\s H:i') : now()->format('d/m/Y H:i') }}
+    </footer>
+  </div>
+
+  <div id="chartTooltip" class="chart-tooltip"></div>
+
+  <script>
+    (function () {
+      const DAILY = @json($daily);
+      const CREATIVES = @json($creatives);
+      const SHOTS = @json($screenshots);
+
+      const escH = (v) => String(v ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+      const safeUrl = (u) => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
+      const fmtInt = (n) => Number(n || 0).toLocaleString('pt-BR');
+      const fmtDec = (n, d) => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+      const fmtDate = (iso) => {
+        const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || '—');
+      };
+      const fmtShortDate = (iso) => {
+        const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        return m ? `${m[3]}/${m[2]}` : String(iso || '');
+      };
+
+      // Abas
+      document.querySelectorAll('#publicTabs .tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const t = btn.getAttribute('data-tab');
+          document.querySelectorAll('#publicTabs .tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.getAttribute('data-panel') === t));
+        });
+      });
+
+      // Gráfico diário SVG interativo (sem dependência externa)
+      const chartBox = document.getElementById('dailyChartBox');
+      const tip = document.getElementById('chartTooltip');
+      if (chartBox && Array.isArray(DAILY) && DAILY.length > 0) {
+        const W = Math.max(640, chartBox.clientWidth || 880);
+        const H = 225;
+        const padL = 56, padR = 16, padT = 16, padB = 34;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+        const maxImp = Math.max(1, ...DAILY.map((d) => Number(d.impressions) || 0));
+        const stepX = plotW / DAILY.length;
+        const barW = Math.max(6, Math.min(34, stepX * 0.64));
+        const labelEvery = Math.max(1, Math.ceil(DAILY.length / 12));
+
+        let gridSvg = '';
+        for (let i = 0; i <= 4; i++) {
+          const v = Math.round((maxImp / 4) * i);
+          const y = padT + plotH - (plotH / 4) * i;
+          gridSvg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3,3" />`;
+          gridSvg += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#64748b" font-size="10.5">${fmtInt(v)}</text>`;
+        }
+
+        let barsSvg = '';
+        DAILY.forEach((d, i) => {
+          const imp = Number(d.impressions) || 0;
+          const bh = Math.max(2, (imp / maxImp) * plotH);
+          const x = padL + i * stepX + (stepX - barW) / 2;
+          const y = padT + plotH - bh;
+          barsSvg += `<rect data-bar-idx="${i}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="#2563eb" style="cursor:pointer; transition:fill .12s;" />`;
+          if (i % labelEvery === 0 || i === DAILY.length - 1) {
+            const tx = padL + i * stepX + stepX / 2;
+            barsSvg += `<text x="${tx.toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="#64748b" font-size="10.5">${escH(fmtShortDate(d.date))}</text>`;
+          }
+        });
+
+        chartBox.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%; height:auto; display:block;">${gridSvg}${barsSvg}</svg>`;
+
+        chartBox.querySelectorAll('[data-bar-idx]').forEach((rect) => {
+          const idx = Number(rect.getAttribute('data-bar-idx'));
+          const d = DAILY[idx];
+          const showTip = (ev) => {
+            rect.setAttribute('fill', '#1d4ed8');
+            tip.innerHTML = `<strong>${escH(fmtDate(d.date))}</strong><br/>Impressões: <strong>${fmtInt(d.impressions)}</strong><br/>Cliques: <strong>${fmtInt(d.clicks)}</strong> &bull; CTR: <strong>${fmtDec(d.ctr, 2)}%</strong>`;
+            tip.style.display = 'block';
+            const x = Math.min(window.innerWidth - 210, (ev.clientX || 100) + 14);
+            const y = Math.max(12, (ev.clientY || 100) - 64);
+            tip.style.left = x + 'px';
+            tip.style.top = y + 'px';
+          };
+          rect.addEventListener('mouseenter', showTip);
+          rect.addEventListener('mousemove', showTip);
+          rect.addEventListener('click', showTip);
+          rect.addEventListener('mouseleave', () => {
+            rect.setAttribute('fill', '#2563eb');
+            tip.style.display = 'none';
+          });
+        });
+      }
+
+      // Modal genérico (criativo ou print)
+      function closeOverlay() {
+        const el = document.getElementById('pubCheckingModal');
+        if (el) el.remove();
+      }
+
+      function openCreativeModal(idx) {
+        const c = CREATIVES[idx];
+        if (!c) return;
+        closeOverlay();
+
+        const imgUrl = safeUrl(c.image_url);
+        const prevUrl = safeUrl(c.preview_url);
+        const destUrl = safeUrl(c.destination_url);
+        const defaultMode = imgUrl ? 'image' : 'iframe';
+
+        const overlay = document.createElement('div');
+        overlay.id = 'pubCheckingModal';
+        overlay.style.cssText = 'position:fixed; inset:0; z-index:99999; background:rgba(15,23,42,0.72); display:flex; align-items:center; justify-content:center; padding:16px;';
+        overlay.innerHTML = `
+          <div style="width:100%; max-width:1020px; max-height:92vh; overflow:auto; background:#fff; border-radius:14px; box-shadow:0 24px 60px rgba(0,0,0,0.35);">
+            <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:16px 20px; border-bottom:1px solid #e2e8f0;">
+              <div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span class="badge-size">${escH(c.size)}</span>
+                  <strong style="font-size:15px;">${escH(c.name)}</strong>
+                </div>
+                <div style="margin-top:4px; font-size:12px; color:#64748b;">
+                  Impressões: <strong>${fmtInt(c.impressions)}</strong> &bull; Cliques: <strong>${fmtInt(c.clicks)}</strong> &bull; CTR: <strong>${fmtDec(c.ctr, 2)}%</strong>
+                </div>
+              </div>
+              <button type="button" data-close-modal="1" style="border:1px solid #cbd5e1; background:#fff; border-radius:8px; padding:6px 11px; font-size:12.5px; font-weight:700; cursor:pointer;">Fechar</button>
+            </div>
+            <div style="padding:18px 20px; background:#f8fafc; text-align:center;">
+              ${imgUrl && prevUrl ? `
+                <div style="display:inline-flex; gap:6px; margin-bottom:12px;">
+                  <button type="button" data-pm="image" style="padding:5px 10px; font-size:12px; font-weight:700; border-radius:6px; border:1px solid #1d4ed8; background:#1d4ed8; color:#fff; cursor:pointer;">Imagem</button>
+                  <button type="button" data-pm="iframe" style="padding:5px 10px; font-size:12px; font-weight:700; border-radius:6px; border:1px solid #cbd5e1; background:#fff; color:#334155; cursor:pointer;">Prévia Interativa</button>
+                </div>
+              ` : ''}
+              <div id="pubModalStage"></div>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 20px; border-top:1px solid #e2e8f0;">
+              <div>
+                ${destUrl ? `<a href="${escH(destUrl)}" target="_blank" rel="noopener noreferrer" style="padding:6px 12px; font-size:12px; font-weight:700; color:#1d4ed8; background:#eff6ff; border:1px solid #bfdbfe; border-radius:7px; text-decoration:none;">Acessar link de destino &#8599;</a>` : ''}
+              </div>
+              <button type="button" data-close-modal="1" style="border:0; background:#0f172a; color:#fff; border-radius:7px; padding:7px 14px; font-size:12.5px; font-weight:700; cursor:pointer;">Fechar</button>
+            </div>
+          </div>
+        `;
+
+        const renderStage = (mode) => {
+          const st = overlay.querySelector('#pubModalStage');
+          if (mode === 'image' && imgUrl) {
+            st.innerHTML = `<img src="${escH(imgUrl)}" alt="" style="display:block; max-width:100%; max-height:62vh; margin:0 auto; border-radius:8px; border:1px solid #e2e8f0; background:#fff; object-fit:contain;" />`;
+          } else if (prevUrl) {
+            const mS = String(c.size || '').match(/^(\d+)\s*x\s*(\d+)/i);
+            const w = Number(c.width) || (mS ? Number(mS[1]) : 728);
+            const h = Number(c.height) || (mS ? Number(mS[2]) : 250);
+            st.innerHTML = `<div style="overflow:auto;"><iframe src="${escH(prevUrl)}" width="${w}" height="${h}" style="max-width:100%; border:1px solid #e2e8f0; border-radius:8px; background:#fff;" sandbox="allow-scripts allow-same-origin allow-popups"></iframe></div>`;
+          }
+        };
+
+        overlay.addEventListener('click', (ev) => {
+          if (ev.target === overlay || ev.target.closest('[data-close-modal]')) return closeOverlay();
+          const b = ev.target.closest('[data-pm]');
+          if (b) {
+            const m = b.getAttribute('data-pm');
+            overlay.querySelectorAll('[data-pm]').forEach((x) => {
+              const on = x.getAttribute('data-pm') === m;
+              x.style.background = on ? '#1d4ed8' : '#fff';
+              x.style.color = on ? '#fff' : '#334155';
+              x.style.borderColor = on ? '#1d4ed8' : '#cbd5e1';
+            });
+            renderStage(m);
+          }
+        });
+
+        document.body.appendChild(overlay);
+        renderStage(defaultMode);
+      }
+
+      function openShotModal(idx) {
+        const s = SHOTS[idx];
+        if (!s) return;
+        closeOverlay();
+        const overlay = document.createElement('div');
+        overlay.id = 'pubCheckingModal';
+        overlay.style.cssText = 'position:fixed; inset:0; z-index:99999; background:rgba(15,23,42,0.82); display:flex; align-items:center; justify-content:center; padding:16px;';
+        overlay.innerHTML = `
+          <div style="max-width:1060px; max-height:92vh; overflow:auto; background:#fff; border-radius:12px; padding:14px; text-align:center;">
+            <img src="${escH(s.url)}" alt="" style="max-width:100%; max-height:76vh; border-radius:8px; display:block; margin:0 auto;" />
+            ${s.caption ? `<div style="margin-top:10px; font-size:13px; color:#334155;">${escH(s.caption)}</div>` : ''}
+            <button type="button" data-close-modal="1" style="margin-top:12px; border:0; background:#0f172a; color:#fff; border-radius:7px; padding:7px 16px; font-size:12.5px; font-weight:700; cursor:pointer;">Fechar</button>
+          </div>
+        `;
+        overlay.addEventListener('click', (ev) => {
+          if (ev.target === overlay || ev.target.closest('[data-close-modal]')) closeOverlay();
+        });
+        document.body.appendChild(overlay);
+      }
+
+      document.addEventListener('click', (ev) => {
+        const cEl = ev.target.closest('[data-open-creative]');
+        if (cEl) { ev.preventDefault(); openCreativeModal(Number(cEl.getAttribute('data-open-creative'))); return; }
+        const sEl = ev.target.closest('[data-open-shot]');
+        if (sEl) { ev.preventDefault(); openShotModal(Number(sEl.getAttribute('data-open-shot'))); }
+      });
+      document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeOverlay(); });
+    })();
+  </script>
+</body>
+</html>

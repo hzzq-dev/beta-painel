@@ -1,0 +1,287 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\OpecGamReport;
+use App\Services\GoogleAdManagerService;
+use App\Services\OpecGamPdfService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Throwable;
+
+class PublicCheckingController extends Controller
+{
+    public function show(Request $request, string $token, GoogleAdManagerService $gam)
+    {
+        $report = OpecGamReport::query()
+            ->with('vehicle')
+            ->where('share_token', $token)
+            ->where('share_enabled', true)
+            ->firstOrFail();
+
+        // Incrementa contador sem alterar updated_at do relatório
+        OpecGamReport::whereKey($report->id)->update([
+            'share_views' => (int) ($report->share_views ?? 0) + 1,
+            'share_last_viewed_at' => now(),
+        ]);
+
+        $screenshots = [];
+        foreach (($report->screenshots ?? []) as $shot) {
+            $path = ltrim((string) ($shot['path'] ?? ''), '/');
+            if ($path === '') {
+                continue;
+            }
+            $screenshots[] = [
+                'url' => asset('storage/' . $path),
+                'caption' => (string) ($shot['caption'] ?? ''),
+            ];
+        }
+
+        $canLiveRefresh = ! empty($report->gam_order_id)
+            && $report->start_date !== null
+            && $report->end_date !== null
+            && $gam->isReady();
+
+        return response()
+            ->view('portal.opec-gam-public', [
+                'report' => $report,
+                'token' => $token,
+                'pdfUrl' => route('public.checking.pdf', ['token' => $token]),
+                'refreshUrl' => route('public.checking.refresh', ['token' => $token]),
+                'canLiveRefresh' => $canLiveRefresh,
+                'daily' => array_values($report->daily_breakdown ?? []),
+                'creatives' => $this->sanitizeCreatives($report->creative_breakdown ?? []),
+                'adUnits' => array_values($report->ad_unit_breakdown ?? []),
+                'devices' => array_values($report->device_breakdown ?? []),
+                'screenshots' => $screenshots,
+            ])
+            ->header('X-Robots-Tag', 'noindex, nofollow');
+    }
+
+    public function refresh(Request $request, string $token, GoogleAdManagerService $gam): JsonResponse
+    {
+        @set_time_limit(60);
+
+        $report = OpecGamReport::query()
+            ->with('vehicle')
+            ->where('share_token', $token)
+            ->where('share_enabled', true)
+            ->firstOrFail();
+
+        if (empty($report->gam_order_id) || ! $report->start_date || ! $report->end_date || ! $gam->isReady()) {
+            return response()
+                ->json([
+                    'ok' => true,
+                    'refreshed' => false,
+                    'reason' => 'snapshot_only',
+                    'data' => $this->buildClientPayload($report),
+                ])
+                ->header('X-Robots-Tag', 'noindex, nofollow');
+        }
+
+        $force = $request->boolean('force', false);
+        $cdKey = "public_checking_cd_{$report->id}";
+        $lockKey = "public_checking_lock_{$report->id}";
+
+        if (! $force && Cache::has($cdKey)) {
+            return response()
+                ->json([
+                    'ok' => true,
+                    'refreshed' => false,
+                    'cached' => true,
+                    'data' => $this->buildClientPayload($report),
+                ])
+                ->header('X-Robots-Tag', 'noindex, nofollow');
+        }
+
+        $lock = Cache::lock($lockKey, 45);
+        if (! $lock->get()) {
+            return response()
+                ->json([
+                    'ok' => true,
+                    'refreshed' => false,
+                    'busy' => true,
+                    'data' => $this->buildClientPayload($report),
+                ])
+                ->header('X-Robots-Tag', 'noindex, nofollow');
+        }
+
+        try {
+            $res = $gam->fetchOrderReport(
+                (string) $report->gam_order_id,
+                $report->start_date->format('Y-m-d'),
+                $report->end_date->format('Y-m-d')
+            );
+
+            $daily = array_values(
+                $res['daily_breakdown']
+                    ?? $res['daily']
+                    ?? $res['breakdowns']['daily']
+                    ?? []
+            );
+            $creatives = array_values(
+                $res['creative_breakdown']
+                    ?? $res['creatives']
+                    ?? $res['breakdowns']['creatives']
+                    ?? []
+            );
+            $adUnits = array_values(
+                $res['ad_unit_breakdown']
+                    ?? $res['ad_units']
+                    ?? $res['adUnits']
+                    ?? $res['breakdowns']['ad_units']
+                    ?? []
+            );
+            $devices = array_values(
+                $res['device_breakdown']
+                    ?? $res['devices']
+                    ?? $res['breakdowns']['devices']
+                    ?? []
+            );
+
+            $delivered = (int) round((float) (
+                $res['delivered_impressions']
+                    ?? $res['impressions']
+                    ?? $res['totals']['impressions']
+                    ?? $res['summary']['impressions']
+                    ?? array_sum(array_map(fn ($x) => (int) ($x['impressions'] ?? 0), $daily))
+            ));
+            $clicks = (int) round((float) (
+                $res['total_clicks']
+                    ?? $res['clicks']
+                    ?? $res['totals']['clicks']
+                    ?? $res['summary']['clicks']
+                    ?? array_sum(array_map(fn ($x) => (int) ($x['clicks'] ?? 0), $daily))
+            ));
+            $viewable = (int) round((float) (
+                $res['viewable_impressions']
+                    ?? $res['viewable']
+                    ?? $res['totals']['viewable']
+                    ?? $res['summary']['viewable']
+                    ?? array_sum(array_map(fn ($x) => (int) ($x['viewable'] ?? 0), $daily))
+            ));
+            $measurable = (int) round((float) (
+                $res['measurable_impressions']
+                    ?? $res['measurable']
+                    ?? $res['totals']['measurable']
+                    ?? $res['summary']['measurable']
+                    ?? array_sum(array_map(fn ($x) => (int) ($x['measurable'] ?? 0), $daily))
+            ));
+
+            $ctr = $delivered > 0 ? round(($clicks / $delivered) * 100, 4) : 0.0;
+            $viewability = $measurable > 0
+                ? round(($viewable / $measurable) * 100, 2)
+                : round((float) (
+                    $res['viewability_rate']
+                        ?? $res['viewability']
+                        ?? $res['totals']['viewability']
+                        ?? $res['summary']['viewability']
+                        ?? 0
+                ), 2);
+
+            $contracted = (int) ($report->contracted_impressions ?? 0);
+            $deliveryPercent = $contracted > 0 ? round(($delivered / $contracted) * 100, 2) : 0.0;
+
+            $report->delivered_impressions = $delivered;
+            $report->total_clicks = $clicks;
+            $report->ctr = $ctr;
+            $report->viewable_impressions = $viewable;
+            $report->measurable_impressions = $measurable;
+            $report->viewability_rate = $viewability;
+            $report->delivery_percent = $deliveryPercent;
+            $report->daily_breakdown = $daily;
+            $report->creative_breakdown = $creatives;
+            $report->ad_unit_breakdown = $adUnits;
+            $report->device_breakdown = $devices;
+            $report->updated_at = now();
+            $report->save();
+
+            Cache::put($cdKey, now()->timestamp, 45);
+
+            return response()
+                ->json([
+                    'ok' => true,
+                    'refreshed' => true,
+                    'data' => $this->buildClientPayload($report),
+                ])
+                ->header('X-Robots-Tag', 'noindex, nofollow');
+        } catch (Throwable $e) {
+            return response()
+                ->json([
+                    'ok' => false,
+                    'refreshed' => false,
+                    'message' => 'Exibindo o último retrato salvo (o Ad Manager não respondeu agora).',
+                    'data' => $this->buildClientPayload($report),
+                ], 200)
+                ->header('X-Robots-Tag', 'noindex, nofollow');
+        } finally {
+            optional($lock)->release();
+        }
+    }
+
+    public function pdf(string $token, OpecGamPdfService $pdfService)
+    {
+        $report = OpecGamReport::query()
+            ->with('vehicle')
+            ->where('share_token', $token)
+            ->where('share_enabled', true)
+            ->firstOrFail();
+
+        $pdf = $pdfService->buildPdf($report);
+
+        return $pdf->stream($pdfService->filename($report))
+            ->header('X-Robots-Tag', 'noindex, nofollow');
+    }
+
+    private function sanitizeCreatives(array $raw): array
+    {
+        $out = [];
+        foreach ($raw as $c) {
+            $out[] = [
+                'size' => (string) ($c['size'] ?? '—'),
+                'name' => (string) ($c['name'] ?? 'Criativo'),
+                'impressions' => (int) ($c['impressions'] ?? 0),
+                'clicks' => (int) ($c['clicks'] ?? 0),
+                'ctr' => (float) ($c['ctr'] ?? 0),
+                'viewability' => (float) ($c['viewability'] ?? 0),
+                'image_url' => ! empty($c['image_url']) ? (string) $c['image_url'] : null,
+                'preview_url' => ! empty($c['preview_url']) ? (string) $c['preview_url'] : null,
+                'destination_url' => ! empty($c['destination_url']) ? (string) $c['destination_url'] : null,
+                'width' => ! empty($c['width']) ? (int) $c['width'] : null,
+                'height' => ! empty($c['height']) ? (int) $c['height'] : null,
+            ];
+        }
+
+        return $out;
+    }
+
+    private function buildClientPayload(OpecGamReport $report): array
+    {
+        $delivered = (int) ($report->delivered_impressions ?? 0);
+        $contracted = (int) ($report->contracted_impressions ?? 0);
+        $clicks = (int) ($report->total_clicks ?? 0);
+        $ctr = (float) ($report->ctr ?? ($delivered > 0 ? ($clicks / $delivered) * 100 : 0));
+        $viewability = (float) ($report->viewability_rate ?? 0);
+        $pctGoal = $contracted > 0 ? round(($delivered / $contracted) * 100, 1) : null;
+
+        return [
+            'delivered' => $delivered,
+            'contracted' => $contracted,
+            'clicks' => $clicks,
+            'ctr' => $ctr,
+            'viewability' => $viewability,
+            'pct_goal' => $pctGoal,
+            'daily' => array_values($report->daily_breakdown ?? []),
+            'creatives' => $this->sanitizeCreatives($report->creative_breakdown ?? []),
+            'adUnits' => array_values($report->ad_unit_breakdown ?? []),
+            'devices' => array_values($report->device_breakdown ?? []),
+            'updated_at_label' => $report->updated_at
+                ? $report->updated_at->format('d/m/Y \à\s H:i')
+                : now()->format('d/m/Y \à\s H:i'),
+            'updated_time' => $report->updated_at
+                ? $report->updated_at->format('H:i')
+                : now()->format('H:i'),
+        ];
+    }
+}

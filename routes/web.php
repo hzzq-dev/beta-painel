@@ -125,10 +125,51 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/api/portal/opec/calhaus/lote', [\App\Http\Controllers\PortalOpecController::class, 'uploadCalhaus'])->name('portal.opec.api.calhaus.upload');
     Route::patch('/api/portal/opec/calhaus/{opecCalhau}', [\App\Http\Controllers\PortalOpecController::class, 'updateCalhau'])->name('portal.opec.api.calhaus.update');
     Route::delete('/api/portal/opec/calhaus/{opecCalhau}', [\App\Http\Controllers\PortalOpecController::class, 'destroyCalhau'])->name('portal.opec.api.calhaus.delete');
+
+    Route::get('/opec/ad-manager', [\App\Http\Controllers\PortalOpecGamController::class, 'index'])->name('portal.opec.gam');
+    Route::get('/opec/ad-manager/{opecGamReport}/pdf', [\App\Http\Controllers\PortalOpecGamController::class, 'pdf'])->name('portal.opec.gam.pdf');
+    Route::get('/api/portal/opec/gam/bootstrap', [\App\Http\Controllers\PortalOpecGamController::class, 'bootstrap'])->name('portal.opec.gam.api.bootstrap');
+    Route::get('/api/portal/opec/gam/orders', [\App\Http\Controllers\PortalOpecGamController::class, 'gamOrders'])->name('portal.opec.gam.api.orders');
+    Route::post('/api/portal/opec/gam/fetch', [\App\Http\Controllers\PortalOpecGamController::class, 'fetchMetrics'])->name('portal.opec.gam.api.fetch');
+    Route::post('/api/portal/opec/gam/reports', [\App\Http\Controllers\PortalOpecGamController::class, 'save'])->name('portal.opec.gam.api.save');
+    Route::delete('/api/portal/opec/gam/reports/{opecGamReport}', [\App\Http\Controllers\PortalOpecGamController::class, 'destroy'])->name('portal.opec.gam.api.delete');
+    Route::post('/api/portal/opec/gam/reports/{opecGamReport}/screenshots', [\App\Http\Controllers\PortalOpecGamController::class, 'uploadScreenshots'])->name('portal.opec.gam.api.screenshots.upload');
+    Route::patch('/api/portal/opec/gam/reports/{opecGamReport}/screenshots/{shotId}', [\App\Http\Controllers\PortalOpecGamController::class, 'updateScreenshotCaption'])->name('portal.opec.gam.api.screenshots.caption');
+    Route::delete('/api/portal/opec/gam/reports/{opecGamReport}/screenshots/{shotId}', [\App\Http\Controllers\PortalOpecGamController::class, 'deleteScreenshot'])->name('portal.opec.gam.api.screenshots.delete');
+    Route::post('/api/portal/opec/gam/reports/{opecGamReport}/email', [\App\Http\Controllers\PortalOpecGamController::class, 'sendEmail'])->name('portal.opec.gam.api.email');
+    Route::post('/api/portal/opec/gam/reports/{opecGamReport}/share', [\App\Http\Controllers\PortalOpecGamController::class, 'updateShare'])->name('portal.opec.gam.api.share');
 });
 
 Route::middleware(['auth'])->group(function () {
     Route::get('/planejamento/anual', [\App\Http\Controllers\PortalAnnualPlanningController::class, 'index'])->name('portal.planning.annual');
     Route::get('/api/portal/planejamento/anual/dados', [\App\Http\Controllers\PortalAnnualPlanningController::class, 'data'])->name('portal.planning.annual.data');
     Route::post('/api/portal/planejamento/anual/salvar', [\App\Http\Controllers\PortalAnnualPlanningController::class, 'savePlan'])->name('portal.planning.annual.save');
+    // Gestão de Pauta (Planejamento)
+    Route::get('/planejamento/pauta', [\App\Http\Controllers\PortalPlanningPautaController::class, 'index'])->name('portal.planning.pauta');
+    Route::get('/api/portal/planejamento/pauta/bootstrap', [\App\Http\Controllers\PortalPlanningPautaController::class, 'bootstrap'])->name('portal.planning.pauta.bootstrap');
+    Route::post('/api/portal/planejamento/pauta/itens', [\App\Http\Controllers\PortalPlanningPautaController::class, 'store'])->name('portal.planning.pauta.store');
+    Route::put('/api/portal/planejamento/pauta/itens/{item}', [\App\Http\Controllers\PortalPlanningPautaController::class, 'update'])->name('portal.planning.pauta.update');
+    Route::patch('/api/portal/planejamento/pauta/itens/{item}/status', [\App\Http\Controllers\PortalPlanningPautaController::class, 'quickStatus'])->name('portal.planning.pauta.status');
+    Route::delete('/api/portal/planejamento/pauta/itens/{item}', [\App\Http\Controllers\PortalPlanningPautaController::class, 'destroy'])->name('portal.planning.pauta.destroy');
+    Route::post('/api/portal/planejamento/pauta/share', [\App\Http\Controllers\PortalPlanningPautaController::class, 'updateShare'])->name('portal.planning.pauta.share');
 });
+
+// Link público interativo de Checking Digital (sem login)
+Route::get('/checking/{token}', [\App\Http\Controllers\PublicCheckingController::class, 'show'])
+    ->where('token', '[A-Za-z0-9]{32,80}')
+    ->name('public.checking.show');
+Route::get('/checking/{token}/pdf', [\App\Http\Controllers\PublicCheckingController::class, 'pdf'])
+    ->where('token', '[A-Za-z0-9]{32,80}')
+    ->name('public.checking.pdf');
+Route::post('/checking/{token}/refresh', [\App\Http\Controllers\PublicCheckingController::class, 'refresh'])
+    ->where('token', '[A-Za-z0-9]{32,80}')
+    ->name('public.checking.refresh');
+
+// Link público único de Gestão de Pauta (somente leitura, sem login)
+Route::get('/pauta/{token}', [\App\Http\Controllers\PublicPautaController::class, 'show'])
+    ->where('token', '[A-Za-z0-9]{32,80}')
+    ->name('public.pauta.show');
+Route::get('/pauta/{token}/dados', [\App\Http\Controllers\PublicPautaController::class, 'data'])
+    ->where('token', '[A-Za-z0-9]{32,80}')
+    ->name('public.pauta.data');
+

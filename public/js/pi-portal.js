@@ -6,6 +6,7 @@
   const ROUTES = CFG.routes || {};
   const MESES = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO', 'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
   const DOW = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+  const DOW_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
   const UFS_BR = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO', 'EXT'];
   const DEFAULT_GRUPOS = (CFG.grupos && CFG.grupos.length) ? CFG.grupos : ['Jornal', 'Digital', 'Rádio', 'TV', 'Rede'];
 
@@ -820,7 +821,7 @@
           daysHtml += `
             <div class="day-cell ${marked ? 'marked' : ''} ${wknd ? 'wknd' : ''} ${!valid ? 'is-disabled' : ''}" data-day-cell="${idx}:${d}">
               <button type="button" class="day-cell-head" data-day="${idx}:${d}" ${!valid ? 'disabled' : ''} title="${valid ? 'Clique para marcar/desmarcar com ' + batchQty + ' inserção(ões)' : ''}">
-                <span class="d-dow">${valid ? DOW[dow] : '-'}</span>
+                <span class="d-dow">${valid ? DOW_SHORT[dow] : '-'}</span>
                 <span class="d-num">${d}</span>
               </button>
               <input
@@ -1075,23 +1076,32 @@
     const cliLoc = formatLoc(pi.cliente, false);
     const agLoc = formatLoc(pi.agencia, false);
 
-    const cliLines = isPF
-      ? [
-          ['Nome Completo:', `<span class="fb">${esc(pi.cliente.nome)}</span>`, false],
-          ['CPF / Nasc.:', `<span class="fb">${esc(pi.cliente.cpf)}</span> <span style="margin-left:6px; font-weight:700; color:#475569;">NASC.:</span> <span class="fb">${fmtDateBR(pi.cliente.dataNascimento) || '-'}</span>`, false],
-          ['Endereço:', esc(pi.cliente.endereco), false],
-          ['CEP / Munic / UF:', esc(cliLoc), false],
-          ['Produto:', `<span class="fb">${esc(pi.produto)}</span>`, false],
-          ['Local Cobrança:', esc(pi.cliente.emailCob), true]
-        ]
-      : [
-          ['Nome Empresa:', `<span class="fb">${esc(pi.cliente.nome)}</span>`, false],
-          ['Razão Social:', esc(pi.cliente.razao), false],
-          ['Endereço:', esc(pi.cliente.endereco), false],
-          ['CEP / Munic / UF:', esc(cliLoc), false],
-          ['CNPJ / Produto:', `<span class="fb">${esc(pi.cliente.cnpj)}</span> <span style="margin-left:6px; font-weight:700; color:#475569;">PRODUTO:</span> <span class="fb">${esc(pi.produto)}</span>`, false],
-          ['Local Cobrança:', esc(pi.cliente.emailCob), true]
-        ];
+    const campanhaTxt = String(pi.campanha || '').trim();
+      const hasCampanha = campanhaTxt !== '' && campanhaTxt !== '-';
+      const produtoTxt = String(pi.produto || '').trim();
+      const hasProduto = produtoTxt !== '' && produtoTxt !== '-';
+
+      const cliLines = isPF
+        ? [
+            ['Nome Completo:', `<span class="fb">${esc(pi.cliente.nome)}</span>`, false],
+            ['CPF / Nasc.:', `<span class="fb">${esc(pi.cliente.cpf)}</span> <span style="margin-left:6px; font-weight:700; color:#475569;">NASC.:</span> <span class="fb">${fmtDateBR(pi.cliente.dataNascimento) || '-'}</span>`, false],
+            ['Endereço:', esc(pi.cliente.endereco), false],
+            ['CEP / Munic / UF:', esc(cliLoc), false],
+            [hasProduto ? 'Produto:' : '', hasProduto ? `<span class="fb">${esc(produtoTxt)}</span>` : '', false],
+            ['Local Cobrança:', esc(pi.cliente.emailCob), true]
+          ]
+        : [
+            ['Nome Empresa:', `<span class="fb">${esc(pi.cliente.nome)}</span>`, false],
+            ['Razão Social:', esc(pi.cliente.razao), false],
+            ['Endereço:', esc(pi.cliente.endereco), false],
+            ['CEP / Munic / UF:', esc(cliLoc), false],
+            [
+              hasProduto ? 'CNPJ / Produto:' : 'CNPJ:',
+              `<span class="fb">${esc(pi.cliente.cnpj)}</span>${hasProduto ? ` <span style="margin-left:6px; font-weight:700; color:#475569;">PRODUTO:</span> <span class="fb">${esc(produtoTxt)}</span>` : ''}`,
+              false
+            ],
+            ['Local Cobrança:', esc(pi.cliente.emailCob), true]
+          ];
 
     const headLeftHtml = `
       <div class="pi-head-flex">
@@ -1106,10 +1116,9 @@
     `;
 
     const headCenterHtml = `
-      <div style="font-size:8px; font-weight:700; letter-spacing:0.9px; color:#475569;">${isAg ? 'AGÊNCIA' : 'DIRETO'}</div>
-      <div style="font-size:13.5px; font-weight:900; letter-spacing:0.3px;">PEDIDO DE INSERÇÃO</div>
-      <div style="font-size:8.5px; margin-top:1px;">Campanha: <strong>${esc(pi.campanha)}</strong></div>
-    `;
+        <div style="font-size:13.5px; font-weight:900; letter-spacing:0.3px;">PEDIDO DE INSERÇÃO</div>
+        ${hasCampanha ? `<div style="font-size:8.5px; margin-top:2px;"><span style="font-weight:700; color:#475569;">${isAg ? 'AGÊNCIA' : 'DIRETO'}</span> / Campanha: <strong>${esc(campanhaTxt)}</strong></div>` : ''}
+      `;
 
     const headRightHtml = `
       <div style="font-size:8px; font-weight:700; color:#475569;">Nº DO PI</div>
@@ -1179,8 +1188,11 @@
             <tr><td class="pi-label">${cliLines[1][0]}</td><td colspan="2">${cliLines[1][1]}</td><td class="pi-label">Data Emissão:</td><td class="tc">${fmtDateBR(pi.emissao)}</td></tr>
             <tr><td class="pi-label">${cliLines[2][0]}</td><td colspan="2">${cliLines[2][1]}</td><td class="pi-label">Início:</td><td class="tc fb">${fmtDateBR(pi.inicio)}</td></tr>
             <tr><td class="pi-label">${cliLines[3][0]}</td><td colspan="2">${cliLines[3][1]}</td><td class="pi-label">Término:</td><td class="tc fb">${fmtDateBR(pi.termino)}</td></tr>
-            <tr><td class="pi-label">${cliLines[4][0]}</td><td colspan="2">${cliLines[4][1]}</td><td rowspan="2" class="pi-label">Local NF/F:</td><td rowspan="2" class="pi-email-cell">${esc(pi.cliente.emailNf)}</td></tr>
-            <tr><td class="pi-label">${cliLines[5][0]}</td><td colspan="2" class="pi-email-cell">${cliLines[5][1]}</td></tr>
+            ${isPF && !hasProduto
+                ? `<tr><td class="pi-label">${cliLines[5][0]}</td><td colspan="2" class="pi-email-cell">${cliLines[5][1]}</td><td class="pi-label">Local NF/F:</td><td class="pi-email-cell">${esc(pi.cliente.emailNf)}</td></tr>`
+                : `<tr><td class="pi-label">${cliLines[4][0]}</td><td colspan="2">${cliLines[4][1]}</td><td rowspan="2" class="pi-label">Local NF/F:</td><td rowspan="2" class="pi-email-cell">${esc(pi.cliente.emailNf)}</td></tr>
+              <tr><td class="pi-label">${cliLines[5][0]}</td><td colspan="2" class="pi-email-cell">${cliLines[5][1]}</td></tr>`
+              }
           </tbody>
         </table>
       `;
@@ -1202,7 +1214,7 @@
             </td>
             <td style="width:38%;" class="pi-top-head-center">
               <div style="font-size:11px; font-weight:900; letter-spacing:0.3px;">PEDIDO DE INSERÇÃO &mdash; CONTINUAÇÃO</div>
-              <div style="font-size:7.8px; margin-top:1px;">Campanha: <strong>${esc(pi.campanha)}</strong> &bull; Período: <strong>${periodo}</strong></div>
+              <div style="font-size:7.8px; margin-top:1px;">${hasCampanha ? `<span style="font-weight:700; color:#475569;">${isAg ? 'AGÊNCIA' : 'DIRETO'}</span> / Campanha: <strong>${esc(campanhaTxt)}</strong> &bull; ` : ''}Período: <strong>${periodo}</strong></div>
             </td>
             <td style="width:24%;" class="pi-top-head-right">
               <div style="font-size:7.5px; font-weight:700; color:#475569;">Nº DO PI</div>

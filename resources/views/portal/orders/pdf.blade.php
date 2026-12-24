@@ -238,10 +238,15 @@
                                 </tr>
                             </table>
                         </td>
+                        @php
+                            $__campanha = trim((string) ($pi['campanha'] ?? ''));
+                            $__hasCampanha = $__campanha !== '' && $__campanha !== '-';
+                        @endphp
                         <td colspan="2" class="head-center" style="width:34%;">
-                            <div style="font-size:7.2px; font-weight:bold; color:#475569;">AGÊNCIA</div>
                             <div style="font-size:12px; font-weight:bold;">PEDIDO DE INSERÇÃO</div>
-                            <div style="font-size:7.6px; margin-top:1px;">Campanha: <strong>{{ $pi['campanha'] }}</strong></div>
+                            @if ($__hasCampanha)
+                                <div style="font-size:7.6px; margin-top:2px;"><span style="font-weight:bold; color:#475569;">AGÊNCIA</span> / Campanha: <strong>{{ $__campanha }}</strong></div>
+                            @endif
                         </td>
                         <td colspan="2" class="head-right" style="width:22%;">
                             <div style="font-size:7.2px; font-weight:bold; color:#475569;">Nº DO PI</div>
@@ -286,13 +291,19 @@
                         <td class="lbl">Término:</td>
                         <td class="tc fb">{{ $fmtDate($pi['termino']) }}</td>
                     </tr>
+                    @php
+                        $__produto = trim((string) ($pi['produto'] ?? ''));
+                        $__hasProduto = $__produto !== '' && $__produto !== '-';
+                    @endphp
                     <tr>
-                        <td class="lbl">{{ $isPf ? 'Produto:' : 'CNPJ / Produto:' }}</td>
+                        <td class="lbl">{{ $isPf ? ($__hasProduto ? 'Produto:' : '') : ($__hasProduto ? 'CNPJ / Produto:' : 'CNPJ:') }}</td>
                         <td>
                             @if ($isPf)
-                                <strong>{{ $pi['produto'] }}</strong>
+                                @if ($__hasProduto)
+                                    <strong>{{ $__produto }}</strong>
+                                @endif
                             @else
-                                <strong>{{ $pi['cliente']['cnpj'] }}</strong> &nbsp; PRODUTO: <strong>{{ $pi['produto'] }}</strong>
+                                <strong>{{ $pi['cliente']['cnpj'] }}</strong>@if ($__hasProduto) &nbsp; PRODUTO: <strong>{{ $__produto }}</strong>@endif
                             @endif
                         </td>
                         <td class="lbl">CNPJ:</td>
@@ -333,10 +344,15 @@
                                 </tr>
                             </table>
                         </td>
+                        @php
+                            $__campanha = trim((string) ($pi['campanha'] ?? ''));
+                            $__hasCampanha = $__campanha !== '' && $__campanha !== '-';
+                        @endphp
                         <td class="head-center" style="width:34%;">
-                            <div style="font-size:7.2px; font-weight:bold; color:#475569;">DIRETO</div>
                             <div style="font-size:12px; font-weight:bold;">PEDIDO DE INSERÇÃO</div>
-                            <div style="font-size:7.6px; margin-top:1px;">Campanha: <strong>{{ $pi['campanha'] }}</strong></div>
+                            @if ($__hasCampanha)
+                                <div style="font-size:7.6px; margin-top:2px;"><span style="font-weight:bold; color:#475569;">DIRETO</span> / Campanha: <strong>{{ $__campanha }}</strong></div>
+                            @endif
                         </td>
                         <td colspan="2" class="head-right" style="width:22%;">
                             <div style="font-size:7.2px; font-weight:bold; color:#475569;">Nº DO PI</div>
@@ -374,22 +390,35 @@
                         <td class="lbl">Término:</td>
                         <td class="tc fb">{{ $fmtDate($pi['termino']) }}</td>
                     </tr>
-                    <tr>
-                        <td class="lbl">{{ $isPf ? 'Produto:' : 'CNPJ / Produto:' }}</td>
-                        <td colspan="2">
-                            @if ($isPf)
-                                <strong>{{ $pi['produto'] }}</strong>
-                            @else
-                                <strong>{{ $pi['cliente']['cnpj'] }}</strong> &nbsp; PRODUTO: <strong>{{ $pi['produto'] }}</strong>
-                            @endif
-                        </td>
-                        <td rowspan="2" class="lbl">Local NF/F:</td>
-                        <td rowspan="2" class="email-cell">{{ $pi['cliente']['emailNf'] }}</td>
-                    </tr>
-                    <tr>
-                        <td class="lbl">Local Cobrança:</td>
-                        <td colspan="2" class="email-cell">{{ $pi['cliente']['emailCob'] }}</td>
-                    </tr>
+                    @php
+                        $__produto = trim((string) ($pi['produto'] ?? ''));
+                        $__hasProduto = $__produto !== '' && $__produto !== '-';
+                    @endphp
+                    @if ($isPf && !$__hasProduto)
+                        <tr>
+                            <td class="lbl">Local Cobrança:</td>
+                            <td colspan="2" class="email-cell">{{ $pi['cliente']['emailCob'] }}</td>
+                            <td class="lbl">Local NF/F:</td>
+                            <td class="email-cell">{{ $pi['cliente']['emailNf'] }}</td>
+                        </tr>
+                    @else
+                        <tr>
+                            <td class="lbl">{{ $isPf ? 'Produto:' : ($__hasProduto ? 'CNPJ / Produto:' : 'CNPJ:') }}</td>
+                            <td colspan="2">
+                                @if ($isPf)
+                                    <strong>{{ $__produto }}</strong>
+                                @else
+                                    <strong>{{ $pi['cliente']['cnpj'] }}</strong>@if ($__hasProduto) &nbsp; PRODUTO: <strong>{{ $__produto }}</strong>@endif
+                                @endif
+                            </td>
+                            <td rowspan="2" class="lbl">Local NF/F:</td>
+                            <td rowspan="2" class="email-cell">{{ $pi['cliente']['emailNf'] }}</td>
+                        </tr>
+                        <tr>
+                            <td class="lbl">Local Cobrança:</td>
+                            <td colspan="2" class="email-cell">{{ $pi['cliente']['emailCob'] }}</td>
+                        </tr>
+                    @endif
                 @endif
             </table>
         @else
@@ -415,9 +444,13 @@
                             </tr>
                         </table>
                     </td>
+                    @php
+                        $__campanha = trim((string) ($pi['campanha'] ?? ''));
+                        $__hasCampanha = $__campanha !== '' && $__campanha !== '-';
+                    @endphp
                     <td class="head-center" style="width:38%;">
                         <div style="font-size:10px; font-weight:bold;">PEDIDO DE INSERÇÃO &mdash; CONTINUAÇÃO</div>
-                        <div style="font-size:7.2px;">Campanha: <strong>{{ $pi['campanha'] }}</strong> &bull; Período: <strong>{{ $periodo }}</strong></div>
+                        <div style="font-size:7.2px;">@if ($__hasCampanha)<span style="font-weight:bold; color:#475569;">{{ $isAg ? 'AGÊNCIA' : 'DIRETO' }}</span> / Campanha: <strong>{{ $__campanha }}</strong> &bull; @endif Período: <strong>{{ $periodo }}</strong></div>
                     </td>
                     <td class="head-right" style="width:24%;">
                         <div style="font-size:6.8px; font-weight:bold; color:#475569;">Nº DO PI</div>

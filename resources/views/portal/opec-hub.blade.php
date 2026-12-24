@@ -26,6 +26,9 @@
       @if(\App\Models\ModuleSetting::isEnabled('portal_opec_editais', true))
         <a href="{{ route('portal.opec.editais') }}" class="opec-hub-btn">Abrir Gerador de Editais</a>
       @endif
+      @if(\App\Models\ModuleSetting::isEnabled('portal_opec_gam', true))
+        <a href="{{ route('portal.opec.gam') }}" class="opec-hub-btn" style="margin-left:8px;">Relatórios Ad Manager</a>
+      @endif
     </div>
   </main>
 </body>

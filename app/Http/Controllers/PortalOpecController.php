@@ -32,6 +32,10 @@ class PortalOpecController extends Controller
             return redirect()->route('portal.opec.editais');
         }
 
+        if (ModuleSetting::isEnabled('portal_opec_gam', true)) {
+            return redirect()->route('portal.opec.gam');
+        }
+
         return view('portal.opec-hub', [
             'user' => $user,
             'activeSection' => 'hub',

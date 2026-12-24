@@ -42,6 +42,7 @@ class ModuleSetting extends Model
             'module_crm' => true,
             'module_opec' => true,
             'portal_opec_editais' => true,
+            'portal_opec_gam' => true,
             'module_finance' => true,
 
             // Menus do Painel Admin (controle granular)

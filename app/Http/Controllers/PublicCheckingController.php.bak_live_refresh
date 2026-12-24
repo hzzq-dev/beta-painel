@@ -1,0 +1,82 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\OpecGamReport;
+use App\Services\OpecGamPdfService;
+use Illuminate\Http\Request;
+
+class PublicCheckingController extends Controller
+{
+    public function show(Request $request, string $token)
+    {
+        $report = OpecGamReport::query()
+            ->with('vehicle')
+            ->where('share_token', $token)
+            ->where('share_enabled', true)
+            ->firstOrFail();
+
+        // Incrementa contador sem mexer em updated_at do relatório
+        OpecGamReport::whereKey($report->id)->update([
+            'share_views' => (int) ($report->share_views ?? 0) + 1,
+            'share_last_viewed_at' => now(),
+        ]);
+
+        $screenshots = [];
+        foreach (($report->screenshots ?? []) as $shot) {
+            $path = ltrim((string) ($shot['path'] ?? ''), '/');
+            if ($path === '') {
+                continue;
+            }
+            $screenshots[] = [
+                'url' => asset('storage/' . $path),
+                'caption' => (string) ($shot['caption'] ?? ''),
+            ];
+        }
+
+        // Remove campos internos (ex.: gam_url) antes de enviar ao cliente
+        $creatives = [];
+        foreach (($report->creative_breakdown ?? []) as $c) {
+            $creatives[] = [
+                'size' => (string) ($c['size'] ?? '—'),
+                'name' => (string) ($c['name'] ?? 'Criativo'),
+                'impressions' => (int) ($c['impressions'] ?? 0),
+                'clicks' => (int) ($c['clicks'] ?? 0),
+                'ctr' => (float) ($c['ctr'] ?? 0),
+                'viewability' => (float) ($c['viewability'] ?? 0),
+                'image_url' => ! empty($c['image_url']) ? (string) $c['image_url'] : null,
+                'preview_url' => ! empty($c['preview_url']) ? (string) $c['preview_url'] : null,
+                'destination_url' => ! empty($c['destination_url']) ? (string) $c['destination_url'] : null,
+                'width' => ! empty($c['width']) ? (int) $c['width'] : null,
+                'height' => ! empty($c['height']) ? (int) $c['height'] : null,
+            ];
+        }
+
+        return response()
+            ->view('portal.opec-gam-public', [
+                'report' => $report,
+                'token' => $token,
+                'pdfUrl' => route('public.checking.pdf', ['token' => $token]),
+                'daily' => array_values($report->daily_breakdown ?? []),
+                'creatives' => $creatives,
+                'adUnits' => array_values($report->ad_unit_breakdown ?? []),
+                'devices' => array_values($report->device_breakdown ?? []),
+                'screenshots' => $screenshots,
+            ])
+            ->header('X-Robots-Tag', 'noindex, nofollow');
+    }
+
+    public function pdf(string $token, OpecGamPdfService $pdfService)
+    {
+        $report = OpecGamReport::query()
+            ->with('vehicle')
+            ->where('share_token', $token)
+            ->where('share_enabled', true)
+            ->firstOrFail();
+
+        $pdf = $pdfService->buildPdf($report);
+
+        return $pdf->stream($pdfService->filename($report))
+            ->header('X-Robots-Tag', 'noindex, nofollow');
+    }
+}

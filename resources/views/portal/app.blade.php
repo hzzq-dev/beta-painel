@@ -7,6 +7,213 @@
   <title>Gerador de PI — Rede Pampa</title>
   <link rel="stylesheet" href="{{ asset('css/pi-portal.css?v=1797016191') }}?v=1796923460" />
   @include('portal.partials.pwa-head')
+<!-- pi-cal-editor-fixed-css -->
+<style id="pi-cal-editor-fixed-css">
+  #edLinhasContainer .cal-batch-bar {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 8px 10px !important;
+    margin: 10px 0 8px !important;
+    padding: 6px 10px !important;
+    background: #f8fafc !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 8px !important;
+    box-sizing: border-box !important;
+  }
+  #edLinhasContainer .cal-batch-qty-wrap {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    color: #475569 !important;
+  }
+  #edLinhasContainer .cal-batch-qty-wrap label {
+    margin: 0 !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    color: #475569 !important;
+    white-space: nowrap !important;
+  }
+  #edLinhasContainer .cal-batch-qty-input {
+    width: 46px !important;
+    min-width: 46px !important;
+    max-width: 46px !important;
+    height: 26px !important;
+    padding: 2px 6px !important;
+    margin: 0 !important;
+    text-align: center !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    color: #0f172a !important;
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 6px !important;
+    box-sizing: border-box !important;
+  }
+  #edLinhasContainer .cal-batch-actions {
+    display: inline-flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 5px !important;
+  }
+  #edLinhasContainer .cal-batch-btn {
+    appearance: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 4px 9px !important;
+    margin: 0 !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    line-height: 1.2 !important;
+    color: #334155 !important;
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 6px !important;
+    cursor: pointer !important;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
+  }
+  #edLinhasContainer .cal-batch-btn:hover {
+    background: #eff6ff !important;
+    border-color: #93c5fd !important;
+    color: #1d4ed8 !important;
+  }
+  #edLinhasContainer .cal-batch-btn.is-clear {
+    background: #fef2f2 !important;
+    border-color: #fecaca !important;
+    color: #b91c1c !important;
+  }
+  #edLinhasContainer .cal-batch-btn.is-clear:hover {
+    background: #fee2e2 !important;
+    border-color: #fca5a5 !important;
+  }
+  #edLinhasContainer .cal-batch-meta {
+    margin-left: auto !important;
+    font-size: 11.5px !important;
+    color: #475569 !important;
+    white-space: nowrap !important;
+  }
+
+  /* Grade de dias compacta em 2 linhas (16 colunas = 16 + 15) */
+  #edLinhasContainer .cal-editor-grid {
+    display: grid !important;
+    grid-template-columns: repeat(16, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+  }
+  #edLinhasContainer .cal-editor-grid > * {
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    background: #ffffff !important;
+    border: 1px solid #dbe2ea !important;
+    border-radius: 6px !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+  }
+  #edLinhasContainer .cal-editor-grid > * > button {
+    appearance: none !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 3px 2px !important;
+    border: 0 !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+    border-radius: 0 !important;
+    background: #f8fafc !important;
+    color: #334155 !important;
+    font-size: 10px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    letter-spacing: -0.2px !important;
+    white-space: nowrap !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 2px !important;
+    cursor: pointer !important;
+    box-sizing: border-box !important;
+  }
+  #edLinhasContainer .cal-editor-grid > * > button * {
+    color: inherit !important;
+    font-size: inherit !important;
+    line-height: inherit !important;
+  }
+  #edLinhasContainer .cal-editor-grid > * > input {
+    appearance: none !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: 22px !important;
+    margin: 0 !important;
+    padding: 0 2px !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    outline: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    text-align: center !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    box-sizing: border-box !important;
+  }
+  #edLinhasContainer .cal-editor-grid > * > input::placeholder {
+    color: #94a3b8 !important;
+    font-weight: 500 !important;
+  }
+
+  /* Fim de semana (inativo) */
+  #edLinhasContainer .cal-editor-grid > :is(.is-weekend, .weekend, .is-wknd, .wknd, .cal-day-weekend, :has(> button:is(.is-weekend, .weekend, .is-wknd, .wknd))) {
+    border-color: #fcd34d !important;
+    background: #fffbeb !important;
+  }
+  #edLinhasContainer .cal-editor-grid > :is(.is-weekend, .weekend, .is-wknd, .wknd, .cal-day-weekend, :has(> button:is(.is-weekend, .weekend, .is-wknd, .wknd))) > button {
+    background: #fef3c7 !important;
+    border-bottom-color: #fde68a !important;
+    color: #92400e !important;
+  }
+  #edLinhasContainer .cal-editor-grid > :is(.is-weekend, .weekend, .is-wknd, .wknd, .cal-day-weekend, :has(> button:is(.is-weekend, .weekend, .is-wknd, .wknd))) > input {
+    background: #fffbeb !important;
+  }
+
+  /* Dia ativo (sobrescreve fim de semana) */
+  #edLinhasContainer .cal-editor-grid > :is(.is-active, .active, .is-selected, .selected, .has-qty, .is-filled, .cal-day-active, :has(> button:is(.is-active, .active, .is-selected, .selected))) {
+    border-color: #2563eb !important;
+    background: #ffffff !important;
+  }
+  #edLinhasContainer .cal-editor-grid > :is(.is-active, .active, .is-selected, .selected, .has-qty, .is-filled, .cal-day-active, :has(> button:is(.is-active, .active, .is-selected, .selected))) > button {
+    background: #2563eb !important;
+    border-bottom-color: #1d4ed8 !important;
+    color: #ffffff !important;
+  }
+  #edLinhasContainer .cal-editor-grid > :is(.is-active, .active, .is-selected, .selected, .has-qty, .is-filled, .cal-day-active, :has(> button:is(.is-active, .active, .is-selected, .selected))) > input {
+    background: #ffffff !important;
+    color: #1d4ed8 !important;
+  }
+
+  @media (max-width: 1024px) {
+    #edLinhasContainer .cal-editor-grid {
+      grid-template-columns: repeat(11, minmax(0, 1fr)) !important;
+    }
+  }
+  @media (max-width: 680px) {
+    #edLinhasContainer .cal-editor-grid {
+      grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    }
+  }
+</style>
+<!-- /pi-cal-editor-fixed-css -->
 </head>
 <body>
 @php

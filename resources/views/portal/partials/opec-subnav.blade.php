@@ -1,6 +1,7 @@
 @php
   $subActive = $activeSection ?? 'gerador';
   $showEditais = \App\Models\ModuleSetting::isEnabled('portal_opec_editais', true);
+  $showGam = \App\Models\ModuleSetting::isEnabled('portal_opec_gam', true);
 @endphp
 
 @once
@@ -77,6 +78,11 @@
     </a>
     <a href="{{ route('portal.opec.editais', ['aba' => 'calhaus']) }}" data-opec-tab="calhaus" class="opec-subnav-pill {{ $subActive === 'calhaus' ? 'is-active' : '' }}">
       Biblioteca de Calhaus <span id="badgeCalhausCount" class="opec-pill-badge">0</span>
+    </a>
+  @endif
+  @if($showGam)
+    <a href="{{ route('portal.opec.gam') }}" class="opec-subnav-pill {{ $subActive === 'gam' ? 'is-active' : '' }}">
+      Relatórios Ad Manager
     </a>
   @endif
 </nav>

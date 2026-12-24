@@ -97,9 +97,13 @@
 </style>
 @endonce
 
+@php $subHasItems = true; @endphp
 @if($subHasItems)
 <div class="plan-subnav-wrap no-print">
   <nav class="plan-subnav-list" aria-label="Opções de Planejamento">
+    <a href="{{ route('portal.planning.pauta') }}" class="plan-subnav-pill {{ $subActive === 'pauta' ? 'is-active' : '' }}">
+      Gestão de Pauta
+    </a>
     @foreach($subTools as $tool)
       @php
         $isExt = $tool->tool_type === 'link';
@@ -155,3 +159,4 @@
   @endif
 </div>
 @endif
+
